@@ -91,7 +91,7 @@ class OnboarderBot(commands.Bot):
         if channel is None:
             try:
                 channel = await self.fetch_channel(self.config.discord.admin_channel_id)
-            except Exception:
+            except discord.DiscordException:
                 logger.warning("Could not fetch admin channel %s", self.config.discord.admin_channel_id)
                 return
         if isinstance(channel, discord.abc.Messageable):

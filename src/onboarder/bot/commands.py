@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING
 
 import discord
+import httpx
 from discord import app_commands
 
 from onboarder.bot.checks import require_admin
@@ -14,6 +15,7 @@ from onboarder.bot.views import (
     build_step_embed_and_view,
     build_welcome_embed,
 )
+from onboarder.clients.authentik import SecurityGuardError
 from onboarder.db import OnboardingStep
 
 if TYPE_CHECKING:
@@ -146,7 +148,7 @@ def register_commands(bot: OnboarderBot) -> None:
                 service_key=service_key,
                 revoke_plex=revoke_plex,
             )
-        except Exception as exc:
+        except (ValueError, RuntimeError, httpx.HTTPError, SecurityGuardError) as exc:
             await interaction.followup.send(f"Failed to remove user: `{exc}`", ephemeral=True)
             return
 
@@ -228,7 +230,7 @@ def register_commands(bot: OnboarderBot) -> None:
         await interaction.response.defer(ephemeral=True)
         try:
             ak_user, seerr_synced = await bot.orchestrator.link_existing_user(user.id, email)
-        except Exception as exc:
+        except (ValueError, RuntimeError, httpx.HTTPError, SecurityGuardError) as exc:
             await interaction.followup.send(f"Link failed: `{exc}`", ephemeral=True)
             return
 
