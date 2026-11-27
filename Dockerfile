@@ -10,6 +10,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 
 FROM base AS test
+COPY config.yaml.example ./
 COPY tests ./tests
 RUN pip install --no-cache-dir ".[dev]" && \
     ruff check src tests && \
