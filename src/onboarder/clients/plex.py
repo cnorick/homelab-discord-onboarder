@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -31,7 +31,7 @@ class PlexClient:
         config: PlexConfig,
         plex_token: str,
         client_identifier: str = "homelab-discord-onboarder",
-        http_client: Optional[httpx.AsyncClient] = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.config = config
         self._owns_client = http_client is None
@@ -61,7 +61,7 @@ class PlexClient:
         items = data if isinstance(data, list) else data.get("sharedServers", [])
         return [self._parse_share(item) for item in items]
 
-    async def find_share(self, identifier: str) -> Optional[PlexShareStatus]:
+    async def find_share(self, identifier: str) -> PlexShareStatus | None:
         """Find a Plex share by email or username (case-insensitive)."""
         target = identifier.strip().lower()
         for share in await self.list_shared_servers():

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -118,8 +117,8 @@ class AppConfig(BaseModel):
     branding: BrandingConfig
     discord: DiscordConfig
     authentik: AuthentikConfig
-    plex: Optional[PlexConfig] = None
-    seerr: Optional[SeerrConfig] = None
+    plex: PlexConfig | None = None
+    seerr: SeerrConfig | None = None
     services: dict[str, ServiceConfig] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -138,7 +137,7 @@ class AppConfig(BaseModel):
             groups.update(svc.authentik_group_ids)
         return groups
 
-    def match_service(self, query: Optional[str]) -> Optional[tuple[str, ServiceConfig]]:
+    def match_service(self, query: str | None) -> tuple[str, ServiceConfig] | None:
         """Case-insensitively match a service key or display_name."""
         if not query:
             return None

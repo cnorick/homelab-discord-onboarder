@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
 from onboarder.clients.authentik import AuthentikClient, AuthentikUser
 from onboarder.clients.plex import PlexClient, PlexShareStatus
@@ -22,9 +21,9 @@ class FlowResult:
     step: OnboardingStep
     session: OnboardingSession
     service: ServiceConfig
-    authentik_user: Optional[AuthentikUser] = None
-    plex_share: Optional[PlexShareStatus] = None
-    invite_url: Optional[str] = None
+    authentik_user: AuthentikUser | None = None
+    plex_share: PlexShareStatus | None = None
+    invite_url: str | None = None
     seerr_synced: bool = False
     message: str = ""
 
@@ -37,8 +36,8 @@ class OnboardingOrchestrator:
         config: AppConfig,
         store: SessionStore,
         authentik: AuthentikClient,
-        plex: Optional[PlexClient] = None,
-        seerr: Optional[SeerrClient] = None,
+        plex: PlexClient | None = None,
+        seerr: SeerrClient | None = None,
     ) -> None:
         self.config = config
         self.store = store
@@ -114,7 +113,7 @@ class OnboardingOrchestrator:
         self,
         discord_user_id: int,
         email: str,
-        plex_identifier: Optional[str] = None,
+        plex_identifier: str | None = None,
     ) -> FlowResult:
         """Process the user's submitted email (and optional Plex email/username)."""
         session = await self.store.get(discord_user_id)
@@ -192,7 +191,7 @@ class OnboardingOrchestrator:
         session: OnboardingSession,
         service: ServiceConfig,
         share: PlexShareStatus,
-        ak_user: Optional[AuthentikUser],
+        ak_user: AuthentikUser | None,
     ) -> FlowResult:
         """Import Plex user into Seerr (binding Discord ID), then provision Authentik."""
         seerr_synced = False
@@ -224,7 +223,7 @@ class OnboardingOrchestrator:
         self,
         session: OnboardingSession,
         service: ServiceConfig,
-        ak_user: Optional[AuthentikUser],
+        ak_user: AuthentikUser | None,
     ) -> FlowResult:
         """Either add existing Authentik user to groups or mint a single-use invitation."""
         if ak_user is not None:
@@ -287,7 +286,7 @@ class OnboardingOrchestrator:
     async def remove_service(
         self,
         discord_user_id: int,
-        service_key: Optional[str] = None,
+        service_key: str | None = None,
         revoke_plex: bool = False,
     ) -> tuple[list[str], bool]:
         """Remove a user from allowlisted Authentik groups and optionally revoke Plex share."""

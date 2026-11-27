@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Optional
 
 import aiosqlite
 
@@ -30,10 +29,10 @@ class OnboardingSession:
     service_key: str
     step: OnboardingStep
     initiated_by: int
-    email: Optional[str] = None
-    plex_identifier: Optional[str] = None
-    authentik_user_id: Optional[int] = None
-    authentik_invite_url: Optional[str] = None
+    email: str | None = None
+    plex_identifier: str | None = None
+    authentik_user_id: int | None = None
+    authentik_invite_url: str | None = None
     updated_at: str = ""
 
 
@@ -42,7 +41,7 @@ class SessionStore:
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
-        self._conn: Optional[aiosqlite.Connection] = None
+        self._conn: aiosqlite.Connection | None = None
 
     async def init(self) -> None:
         """Open the database connection and ensure schema exists."""
@@ -80,7 +79,7 @@ class SessionStore:
     async def upsert(self, session: OnboardingSession) -> OnboardingSession:
         """Insert or update an onboarding session."""
         conn = self._require_conn()
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         session.updated_at = now
         await conn.execute(
             """
@@ -113,7 +112,7 @@ class SessionStore:
         await conn.commit()
         return session
 
-    async def get(self, discord_user_id: int) -> Optional[OnboardingSession]:
+    async def get(self, discord_user_id: int) -> OnboardingSession | None:
         """Fetch an onboarding session by Discord user ID."""
         conn = self._require_conn()
         async with conn.execute(

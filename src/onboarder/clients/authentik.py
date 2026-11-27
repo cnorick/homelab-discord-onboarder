@@ -5,8 +5,8 @@ from __future__ import annotations
 import fnmatch
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 
@@ -38,7 +38,7 @@ class AuthentikClient:
         config: AuthentikConfig,
         api_token: str,
         allowed_group_ids: set[str],
-        http_client: Optional[httpx.AsyncClient] = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.config = config
         self.allowed_group_ids = set(allowed_group_ids)
@@ -88,7 +88,7 @@ class AuthentikClient:
             group_names[gid] = str(data.get("name", gid))
         return group_names
 
-    async def find_user_by_discord_id(self, discord_user_id: int) -> Optional[AuthentikUser]:
+    async def find_user_by_discord_id(self, discord_user_id: int) -> AuthentikUser | None:
         """Look up an Authentik user by their stored Discord ID attribute."""
         attr_key = self.config.discord_id_attribute
         target = str(discord_user_id)
@@ -103,7 +103,7 @@ class AuthentikClient:
                 return self._parse_user(item)
         return None
 
-    async def find_user_by_email(self, email: str) -> Optional[AuthentikUser]:
+    async def find_user_by_email(self, email: str) -> AuthentikUser | None:
         """Look up an Authentik user by exact (case-insensitive) email."""
         resp = await self._client.get(
             "/api/v3/core/users/",
@@ -139,7 +139,7 @@ class AuthentikClient:
         self,
         user_id: int,
         discord_user_id: int,
-        existing_attributes: Optional[dict[str, Any]] = None,
+        existing_attributes: dict[str, Any] | None = None,
     ) -> None:
         """Persist the user's Discord ID in Authentik user attributes."""
         merged = dict(existing_attributes or {})
@@ -179,10 +179,10 @@ class AuthentikClient:
         """Create a single-use Authentik invitation pre-bound with email, discord_id, and groups."""
         self._assert_groups_allowed(group_ids)
         expires = (
-            datetime.now(timezone.utc) + timedelta(hours=self.config.invite_ttl_hours)
+            datetime.now(UTC) + timedelta(hours=self.config.invite_ttl_hours)
         ).isoformat()
         payload = {
-            "name": f"discord-{discord_user_id}-{int(datetime.now(timezone.utc).timestamp())}",
+            "name": f"discord-{discord_user_id}-{int(datetime.now(UTC).timestamp())}",
             "expires": expires,
             "single_use": True,
             "fixed_data": {

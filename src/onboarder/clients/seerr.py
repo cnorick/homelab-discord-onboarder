@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -16,8 +16,8 @@ class SeerrUser:
 
     id: int
     email: str
-    plex_username: Optional[str] = None
-    discord_id: Optional[str] = None
+    plex_username: str | None = None
+    discord_id: str | None = None
 
 
 class SeerrClient:
@@ -27,7 +27,7 @@ class SeerrClient:
         self,
         config: SeerrConfig,
         api_key: str,
-        http_client: Optional[httpx.AsyncClient] = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.config = config
         self._owns_client = http_client is None
@@ -54,9 +54,9 @@ class SeerrClient:
 
     async def find_user(
         self,
-        email: Optional[str] = None,
-        plex_username: Optional[str] = None,
-    ) -> Optional[SeerrUser]:
+        email: str | None = None,
+        plex_username: str | None = None,
+    ) -> SeerrUser | None:
         """Find a Seerr user by email or Plex username."""
         resp = await self._client.get("/api/v1/user", params={"take": 100})
         resp.raise_for_status()

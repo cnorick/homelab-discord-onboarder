@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 import discord
 from discord import app_commands
@@ -29,8 +28,8 @@ class OnboarderBot(commands.Bot):
         config: AppConfig,
         store: SessionStore,
         authentik: AuthentikClient,
-        plex: Optional[PlexClient],
-        seerr: Optional[SeerrClient],
+        plex: PlexClient | None,
+        seerr: SeerrClient | None,
         group_names: dict[str, str],
     ) -> None:
         intents = discord.Intents.default()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 import discord
 from discord import app_commands
@@ -90,7 +90,7 @@ def register_commands(bot: OnboarderBot) -> None:
     async def add_user(
         interaction: discord.Interaction,
         user: discord.Member,
-        service: Optional[str] = None,
+        service: str | None = None,
     ) -> None:
         if user.bot:
             await interaction.response.send_message("Cannot onboard a bot account.", ephemeral=True)
@@ -128,11 +128,11 @@ def register_commands(bot: OnboarderBot) -> None:
     async def remove_user(
         interaction: discord.Interaction,
         user: discord.Member,
-        service: Optional[str] = None,
+        service: str | None = None,
         revoke_plex: bool = False,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
-        service_key: Optional[str] = None
+        service_key: str | None = None
         if service:
             matched = bot.config.match_service(service)
             if matched is None:
