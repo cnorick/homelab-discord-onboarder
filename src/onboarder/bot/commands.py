@@ -1,0 +1,358 @@
+"""Slash commands for admin onboarding/management and member self-service."""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Optional
+
+import discord
+from discord import app_commands
+
+from onboarder.bot.checks import require_admin
+from onboarder.bot.views import (
+    ServicePickerView,
+    build_step_embed_and_view,
+    build_welcome_embed,
+)
+from onboarder.db import OnboardingStep
+
+if TYPE_CHECKING:
+    from onboarder.bot.client import OnboarderBot
+
+logger = logging.getLogger(__name__)
+
+
+def register_commands(bot: OnboarderBot) -> None:
+    """Register all slash commands on the bot's command tree."""
+    guild_obj = discord.Object(id=bot.config.discord.guild_id)
+
+    async def service_autocomplete(
+        interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        q = current.lower().strip()
+        choices = []
+        for key, svc in bot.config.services.items():
+            if not q or q in key.lower() or q in svc.display_name.lower():
+                choices.append(app_commands.Choice(name=f"{svc.display_name} ({key})", value=key))
+        return choices[:25]
+
+    async def _run_add_user(
+        interaction: discord.Interaction,
+        member: discord.Member,
+        service_key: str,
+    ) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+
+        result = await bot.orchestrator.start_onboarding(
+            discord_user_id=member.id,
+            service_key=service_key,
+            initiated_by=interaction.user.id,
+        )
+        embed, view = build_step_embed_and_view(bot, result)
+
+        dm_sent = False
+        try:
+            dm_kwargs: dict = {"embed": embed}
+            if view is not None:
+                dm_kwargs["view"] = view
+            await member.send(**dm_kwargs)
+            dm_sent = True
+        except discord.Forbidden:
+            dm_sent = False
+
+        if dm_sent:
+            await interaction.followup.send(
+                f"Onboarding started for {member.mention} -> **{result.service.display_name}** "
+                f"(status: `{result.step.value}`). Sent instructions via DM.",
+                ephemeral=True,
+            )
+            await bot.log_admin_event(
+                f"🛠️ {interaction.user.mention} ran `/add-user` for {member.mention} "
+                f"-> **{result.service.display_name}** (`{result.step.value}`)."
+            )
+        else:
+            await interaction.followup.send(
+                f"Started onboarding for {member.mention} -> **{result.service.display_name}** "
+                f"(`{result.step.value}`), **but could not DM them** (their DMs are closed). "
+                "Ask them to enable Server DMs and run `/resend-invite`.",
+                ephemeral=True,
+            )
+
+    @bot.tree.command(
+        name="add-user",
+        description="Onboard a Discord user to a homelab service (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.autocomplete(service=service_autocomplete)
+    @require_admin(bot.config.discord)
+    async def add_user(
+        interaction: discord.Interaction,
+        user: discord.Member,
+        service: Optional[str] = None,
+    ) -> None:
+        if user.bot:
+            await interaction.response.send_message("Cannot onboard a bot account.", ephemeral=True)
+            return
+
+        matched = bot.config.match_service(service)
+        if matched is None:
+            prompt = (
+                f"Service `{service}` was not recognized. Pick a service for {user.mention}:"
+                if service
+                else f"Select a service to onboard {user.mention} to:"
+            )
+
+            async def on_pick(pick_interaction: discord.Interaction, picked_key: str) -> None:
+                await _run_add_user(pick_interaction, user, picked_key)
+
+            await interaction.response.send_message(
+                prompt,
+                view=ServicePickerView(bot.config, user, on_pick),
+                ephemeral=True,
+            )
+            return
+
+        service_key, _ = matched
+        await _run_add_user(interaction, user, service_key)
+
+    @bot.tree.command(
+        name="remove-user",
+        description="Remove a user from a service's Authentik group(s) (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.autocomplete(service=service_autocomplete)
+    @require_admin(bot.config.discord)
+    async def remove_user(
+        interaction: discord.Interaction,
+        user: discord.Member,
+        service: Optional[str] = None,
+        revoke_plex: bool = False,
+    ) -> None:
+        await interaction.response.defer(ephemeral=True)
+        service_key: Optional[str] = None
+        if service:
+            matched = bot.config.match_service(service)
+            if matched is None:
+                await interaction.followup.send(f"Unknown service `{service}`.", ephemeral=True)
+                return
+            service_key = matched[0]
+
+        try:
+            removed_groups, plex_revoked = await bot.orchestrator.remove_service(
+                discord_user_id=user.id,
+                service_key=service_key,
+                revoke_plex=revoke_plex,
+            )
+        except Exception as exc:
+            await interaction.followup.send(f"Failed to remove user: `{exc}`", ephemeral=True)
+            return
+
+        names = [bot.group_names.get(g, g) for g in removed_groups]
+        await interaction.followup.send(
+            f"Removed {user.mention} from groups: `{names or 'none'}`. "
+            f"Plex share revoked: `{plex_revoked}`.",
+            ephemeral=True,
+        )
+        await bot.log_admin_event(
+            f"🧹 {interaction.user.mention} removed {user.mention} from `{names or 'none'}` "
+            f"(Plex revoked: `{plex_revoked}`)."
+        )
+
+    @bot.tree.command(
+        name="user-status",
+        description="Inspect a user's Authentik, Plex, Seerr, and onboarding status (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @require_admin(bot.config.discord)
+    async def user_status(interaction: discord.Interaction, user: discord.Member) -> None:
+        await interaction.response.defer(ephemeral=True)
+        ak_user = await bot.authentik.find_user_by_discord_id(user.id)
+        session = await bot.store.get(user.id)
+
+        embed = discord.Embed(
+            title=f"Status: {user.display_name}",
+            color=bot.config.branding.embed_color_int,
+        )
+        if ak_user:
+            allowed_names = [
+                bot.group_names.get(g, g) for g in ak_user.groups if g in bot.group_names
+            ]
+            embed.add_field(
+                name="Authentik",
+                value=f"Username: `{ak_user.username}`\nEmail: `{ak_user.email}`\nGroups: `{allowed_names or ['none']}`",
+                inline=False,
+            )
+            if bot.plex is not None:
+                share = await bot.plex.find_share(ak_user.email)
+                plex_txt = (
+                    f"Shared (`accepted={share.accepted}`, libraries=`{share.library_section_ids}`)"
+                    if share
+                    else "Not shared"
+                )
+                embed.add_field(name="Plex", value=plex_txt, inline=False)
+            if bot.seerr is not None:
+                seerr_user = await bot.seerr.find_user(email=ak_user.email)
+                seerr_txt = (
+                    f"ID `{seerr_user.id}`, Discord ID `{seerr_user.discord_id or 'unset'}`"
+                    if seerr_user
+                    else "Not imported"
+                )
+                embed.add_field(name="Seerr", value=seerr_txt, inline=False)
+        else:
+            embed.add_field(name="Authentik", value="Not linked", inline=False)
+
+        if session:
+            embed.add_field(
+                name="Onboarding Session",
+                value=f"Service: `{session.service_key}`\nStep: `{session.step.value}`\nEmail: `{session.email or 'unset'}`",
+                inline=False,
+            )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @bot.tree.command(
+        name="link-user",
+        description="Link an existing Discord member to an existing Authentik account (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @require_admin(bot.config.discord)
+    async def link_user(
+        interaction: discord.Interaction,
+        user: discord.Member,
+        email: str,
+    ) -> None:
+        await interaction.response.defer(ephemeral=True)
+        try:
+            ak_user, seerr_synced = await bot.orchestrator.link_existing_user(user.id, email)
+        except Exception as exc:
+            await interaction.followup.send(f"Link failed: `{exc}`", ephemeral=True)
+            return
+
+        await interaction.followup.send(
+            f"Linked {user.mention} to Authentik user `{ak_user.username}` (`{ak_user.email}`). "
+            f"Seerr Discord ID synced: `{seerr_synced}`.",
+            ephemeral=True,
+        )
+
+    @bot.tree.command(
+        name="resend-invite",
+        description="Re-send a user's current onboarding DM (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @require_admin(bot.config.discord)
+    async def resend_invite(interaction: discord.Interaction, user: discord.Member) -> None:
+        await interaction.response.defer(ephemeral=True)
+        session = await bot.store.get(user.id)
+        if session is None or session.step in (OnboardingStep.COMPLETED, OnboardingStep.CANCELLED):
+            await interaction.followup.send(
+                "No active onboarding session for this user. Run `/add-user` instead.",
+                ephemeral=True,
+            )
+            return
+
+        svc = bot.config.services[session.service_key]
+        from onboarder.flows.onboarding import FlowResult
+
+        result = FlowResult(
+            step=session.step,
+            session=session,
+            service=svc,
+            invite_url=session.authentik_invite_url,
+            message="Resent onboarding step.",
+        )
+        embed, view = build_step_embed_and_view(bot, result)
+        try:
+            kwargs: dict = {"embed": embed}
+            if view is not None:
+                kwargs["view"] = view
+            await user.send(**kwargs)
+        except discord.Forbidden:
+            await interaction.followup.send(
+                f"Still cannot DM {user.mention}; their DMs are disabled.", ephemeral=True
+            )
+            return
+
+        await interaction.followup.send(
+            f"Re-sent `{session.step.value}` DM to {user.mention}.", ephemeral=True
+        )
+
+    @bot.tree.command(
+        name="list-users",
+        description="Summarize linked Authentik users and active onboardings (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @require_admin(bot.config.discord)
+    async def list_users(interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        ak_users = await bot.authentik.list_users()
+        active_sessions = await bot.store.list_active()
+
+        attr_key = bot.config.authentik.discord_id_attribute
+        linked = [u for u in ak_users if u.attributes.get(attr_key)]
+        unlinked = [u for u in ak_users if not u.attributes.get(attr_key) and u.is_active]
+
+        embed = discord.Embed(
+            title=f"{bot.config.branding.portal_name} Users Summary",
+            color=bot.config.branding.embed_color_int,
+        )
+        linked_lines = [
+            f"• `{u.username}` -> <@{u.attributes[attr_key]}>" for u in linked[:20]
+        ] or ["None"]
+        embed.add_field(
+            name=f"Linked Discord ↔ Authentik ({len(linked)})",
+            value="\n".join(linked_lines),
+            inline=False,
+        )
+        if active_sessions:
+            sess_lines = [
+                f"• <@{s.discord_user_id}>: `{s.service_key}` (`{s.step.value}`)"
+                for s in active_sessions[:15]
+            ]
+            embed.add_field(
+                name=f"Active Onboardings ({len(active_sessions)})",
+                value="\n".join(sess_lines),
+                inline=False,
+            )
+        embed.add_field(
+            name=f"Unlinked Active Authentik Users ({len(unlinked)})",
+            value=", ".join(f"`{u.username}`" for u in unlinked[:20]) or "None",
+            inline=False,
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @bot.tree.command(
+        name="my-links",
+        description="Get your personal links and setup instructions for services you have access to.",
+        guild=guild_obj,
+    )
+    async def my_links(interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        ak_user = await bot.authentik.find_user_by_discord_id(interaction.user.id)
+        if ak_user is None:
+            await interaction.followup.send(
+                f"Your Discord account isn't linked to {bot.config.branding.portal_name} yet. "
+                "Ask an admin to onboard you!",
+                ephemeral=True,
+            )
+            return
+
+        user_groups = set(ak_user.groups)
+        matching = [
+            svc
+            for svc in bot.config.services.values()
+            if any(gid in user_groups for gid in svc.authentik_group_ids)
+        ]
+        if not matching:
+            await interaction.followup.send(
+                "You don't have any active service groups assigned yet.", ephemeral=True
+            )
+            return
+
+        embeds = [build_welcome_embed(bot.config, svc) for svc in matching[:5]]
+        await interaction.followup.send(embeds=embeds, ephemeral=True)

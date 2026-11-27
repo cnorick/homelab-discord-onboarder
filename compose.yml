@@ -1,0 +1,13 @@
+services:
+  onboarder:
+    build: .
+    container_name: homelab-discord-onboarder
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - CONFIG_PATH=/app/config.yaml
+      - DATA_DIR=/app/data
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./data:/app/data

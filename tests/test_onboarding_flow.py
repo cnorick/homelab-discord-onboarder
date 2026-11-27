@@ -1,0 +1,109 @@
+"""End-to-end state machine tests for OnboardingOrchestrator."""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock
+
+from onboarder.clients.authentik import AuthentikUser
+from onboarder.clients.plex import PlexShareStatus
+from onboarder.clients.seerr import SeerrUser
+from onboarder.config import AppConfig
+from onboarder.db import OnboardingStep, SessionStore
+from onboarder.flows.onboarding import OnboardingOrchestrator
+
+
+def _make_orchestrator(
+    config: AppConfig,
+    store: SessionStore,
+    ak_by_discord: AuthentikUser | None = None,
+    ak_by_email: AuthentikUser | None = None,
+    plex_share: PlexShareStatus | None = None,
+    plex_invite_result: PlexShareStatus | None = None,
+) -> tuple[OnboardingOrchestrator, AsyncMock, AsyncMock, AsyncMock]:
+    ak = AsyncMock()
+    ak.find_user_by_discord_id.return_value = ak_by_discord
+    ak.find_user_by_email.return_value = ak_by_email
+    ak.create_invitation.return_value = "https://auth.example.com/if/flow/test/?itoken=xyz"
+
+    plex = AsyncMock()
+    plex.find_share.return_value = plex_share
+    plex.invite_user.return_value = plex_invite_result or PlexShareStatus(
+        share_id=10, email="user@example.com", username="userplex", accepted=False
+    )
+
+    seerr = AsyncMock()
+    seerr.import_from_plex.return_value = []
+    seerr.find_user.return_value = SeerrUser(id=9, email="user@example.com", plex_username="userplex")
+
+    orch = OnboardingOrchestrator(config, store, ak, plex, seerr)
+    return orch, ak, plex, seerr
+
+
+async def test_new_natable_user_gets_authentik_invite_without_plex(
+    sample_config: AppConfig, session_store: SessionStore
+) -> None:
+    orch, ak, plex, _ = _make_orchestrator(sample_config, session_store)
+
+    res1 = await orch.start_onboarding(discord_user_id=700, service_key="natable", initiated_by=4001)
+    assert res1.step == OnboardingStep.AWAITING_EMAIL
+
+    res2 = await orch.submit_email_and_plex(discord_user_id=700, email="reader@example.com")
+    assert res2.step == OnboardingStep.AWAITING_AUTHENTIK_CLAIM
+    assert res2.invite_url is not None
+    plex.invite_user.assert_not_called()
+    ak.create_invitation.assert_awaited_once_with(
+        email="reader@example.com",
+        discord_user_id=700,
+        group_ids=["grp-natable"],
+    )
+
+
+async def test_new_nateflix_user_flows_through_plex_seerr_and_authentik_invite(
+    sample_config: AppConfig, session_store: SessionStore
+) -> None:
+    orch, ak, plex, seerr = _make_orchestrator(sample_config, session_store)
+
+    res1 = await orch.start_onboarding(discord_user_id=800, service_key="nateflix", initiated_by=4001)
+    assert res1.step == OnboardingStep.AWAITING_EMAIL
+
+    res2 = await orch.submit_email_and_plex(
+        discord_user_id=800, email="watcher@example.com", plex_identifier="watcherplex"
+    )
+    assert res2.step == OnboardingStep.AWAITING_PLEX_ACCEPT
+    plex.invite_user.assert_awaited_once_with("watcherplex")
+
+    # User accepts Plex invite
+    plex.find_share.return_value = PlexShareStatus(
+        share_id=10,
+        email="watcher@example.com",
+        username="watcherplex",
+        accepted=True,
+        library_section_ids=[1, 2],
+    )
+    res3 = await orch.check_plex_accepted(discord_user_id=800)
+    assert res3.step == OnboardingStep.AWAITING_AUTHENTIK_CLAIM
+    assert res3.invite_url is not None
+    assert res3.seerr_synced is True
+    seerr.import_from_plex.assert_awaited_once()
+    seerr.set_discord_notification_id.assert_awaited_once_with(9, 800)
+    ak.create_invitation.assert_awaited_once()
+
+
+async def test_existing_linked_user_adding_extra_service_skips_prompts(
+    sample_config: AppConfig, session_store: SessionStore
+) -> None:
+    existing = AuthentikUser(
+        pk=55,
+        username="alice",
+        email="alice@example.com",
+        name="Alice",
+        groups=["grp-nateflix"],
+        attributes={"discord_id": "900"},
+    )
+    orch, ak, plex, _ = _make_orchestrator(sample_config, session_store, ak_by_discord=existing)
+
+    res = await orch.start_onboarding(discord_user_id=900, service_key="natable", initiated_by=4001)
+    assert res.step == OnboardingStep.COMPLETED
+    ak.add_user_to_groups.assert_awaited_once_with(55, ["grp-natable"])
+    ak.create_invitation.assert_not_called()
+    plex.invite_user.assert_not_called()

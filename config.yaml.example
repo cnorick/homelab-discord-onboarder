@@ -1,0 +1,143 @@
+# Example configuration for homelab-discord-onboarder
+# Copy to config.yaml and fill in your own URLs, Discord IDs, and Authentik group UUIDs.
+# Never commit config.yaml or .env to version control.
+
+branding:
+  portal_name: "MyHomelab+"
+  embed_color: "#E5A00D"
+  portal_url: "https://auth.example.com"
+  footer_text: "MyHomelab+ Onboarding"
+
+discord:
+  # Your Discord server (guild) ID
+  guild_id: 123456789012345678
+  # Channel where join alerts and onboarding audit logs are posted (e.g., #admin-notifications)
+  admin_channel_id: 123456789012345679
+  # Admin roles and/or user IDs allowed to run onboarding commands (in addition to Discord Administrator permission)
+  admin_role_ids: []
+  admin_user_ids:
+    - 123456789012345680
+  # Message posted in admin_channel_id when a new member joins the server
+  join_alert_template: >-
+    👋 {mention} (`{username}`) just joined the server.
+    Run `/add-user` to onboard them to a service.
+
+authentik:
+  # Internal or reachable URL for Authentik REST API calls
+  base_url: "http://authentik:9000"
+  # Public URL shown to users in DMs
+  public_url: "https://auth.example.com"
+  # Slug of the Authentik enrollment flow used to generate single-use invitations
+  invitation_flow_slug: "discord-onboarding-enrollment"
+  # Invitation validity in hours
+  invite_ttl_hours: 72
+  # User attribute key where the Discord user ID is stored
+  discord_id_attribute: "discord_id"
+  # Safety guardrail: bot refuses to start if any configured group matches these patterns (case-insensitive)
+  forbidden_group_patterns:
+    - "*admin*"
+    - "*superuser*"
+    - "*root*"
+
+# Optional: Plex integration (required if any service has requires_plex: true)
+plex:
+  server_name: "MyPlex"
+  machine_identifier: "replace-with-plex-machine-identifier"
+  # Only share these Plex library section IDs (e.g., Movies and TV Shows). Omit private libraries!
+  allowed_library_ids:
+    - 1
+    - 2
+  signup_url: "https://www.plex.tv/sign-up/"
+  watch_url: "https://plex.example.com"
+  # Optional: auto-link instruction when user signs into Authentik via Plex
+  authentik_source_name: "Plex"
+
+# Optional: Seerr / Overseerr / Jellyseerr integration
+seerr:
+  # Internal API URL
+  base_url: "http://seerr:5055"
+  # Public URL shown to users
+  public_url: "https://requests.example.com"
+  # Automatically bind the user's Discord ID in Seerr notification settings for @mentions
+  enable_discord_notifications: true
+
+# Services selectable via `/add-user @user <service>`
+# Only non-admin Authentik group UUIDs are permitted here.
+services:
+  plex_bundle:
+    display_name: "Media Streaming"
+    description: "Plex streaming + Seerr requests"
+    requires_plex: true
+    authentik_group_ids:
+      - "00000000-0000-0000-0000-000000000001"
+    links:
+      - label: "Watch Plex"
+        url: "https://plex.example.com"
+        description: "Stream Movies and TV Shows"
+      - label: "Request Shows & Movies"
+        url: "https://requests.example.com"
+        description: "Sign in with your Plex account"
+      - label: "MyHomelab+ Portal"
+        url: "https://auth.example.com"
+        description: "Manage your unified SSO account"
+    instructions: |
+      - Install the **Plex** app on your TV, phone, or browser and sign in with your Plex account.
+      - When signing into **MyHomelab+**, click **Continue with Plex** so your accounts stay linked.
+
+  books:
+    display_name: "Books & Audiobooks"
+    description: "Audiobookshelf + book requests"
+    requires_plex: false
+    authentik_group_ids:
+      - "00000000-0000-0000-0000-000000000002"
+    links:
+      - label: "Audiobookshelf"
+        url: "https://books.example.com"
+        description: "Listen to audiobooks and read ebooks"
+      - label: "Book Requests"
+        url: "https://book-requests.example.com"
+        description: "Request new books or audiobooks"
+    instructions: |
+      - Click **Login with MyHomelab+** on Audiobookshelf or Book Requests.
+      - Mobile apps: Audiobookshelf (Android/iOS) or ShelfPlayer / Prologue (iOS).
+
+  recipes:
+    display_name: "Mealie"
+    description: "Shared family recipes"
+    requires_plex: false
+    authentik_group_ids:
+      - "00000000-0000-0000-0000-000000000003"
+    links:
+      - label: "Mealie"
+        url: "https://mealie.example.com"
+        description: "Browse and save recipes"
+    instructions: |
+      - Sign in using your **MyHomelab+** account.
+
+  all:
+    display_name: "All Services"
+    description: "Access to Streaming, Books, and Mealie"
+    requires_plex: true
+    authentik_group_ids:
+      - "00000000-0000-0000-0000-000000000004"
+    links:
+      - label: "MyHomelab+ Portal"
+        url: "https://auth.example.com"
+        description: "Unified app launcher"
+      - label: "Watch Plex"
+        url: "https://plex.example.com"
+        description: "Stream Movies and TV Shows"
+      - label: "Request Shows & Movies"
+        url: "https://requests.example.com"
+        description: "Request movies and TV shows"
+      - label: "Audiobookshelf"
+        url: "https://books.example.com"
+        description: "Audiobooks & ebooks"
+      - label: "Book Requests"
+        url: "https://book-requests.example.com"
+        description: "Request books & audiobooks"
+      - label: "Mealie"
+        url: "https://mealie.example.com"
+        description: "Recipes & meal planning"
+    instructions: |
+      - Use **Continue with Plex** when signing into **MyHomelab+**.
