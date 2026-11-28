@@ -29,10 +29,7 @@ async def is_configured_admin(
         if any(rid in member_role_ids for rid in config.admin_role_ids):
             return True
 
-    if store is not None and await store.is_bot_admin(user.id):
-        return True
-
-    return False
+    return bool(store is not None and await store.is_bot_admin(user.id))
 
 
 def require_admin(config: DiscordConfig, store: SessionStore | None = None):
