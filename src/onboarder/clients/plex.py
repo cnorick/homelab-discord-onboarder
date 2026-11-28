@@ -155,7 +155,6 @@ class PlexClient:
                 "allowSync": False,
                 "allowChannels": False,
                 "allowSubtitleAdmin": False,
-                "allowTuners": False,
             },
         }
         resp = await self._client.post("/api/v2/shared_servers", json=payload)
