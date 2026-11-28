@@ -44,6 +44,36 @@ async def test_plex_invite_only_shares_allowed_libraries() -> None:
 
 
 @respx.mock
+async def test_plex_list_shared_servers_parses_xml() -> None:
+    cfg = PlexConfig(
+        server_name="TestPlex",
+        machine_identifier="machine-123",
+        allowed_library_ids=[1, 2],
+        watch_url="https://plex.example.com",
+    )
+    xml_body = """<?xml version="1.0" encoding="UTF-8"?>
+    <MediaContainer size="1">
+      <SharedServer id="99" username="aliceplex" email="alice@example.com" acceptedAt="1722002824">
+        <Section id="10" key="1" title="Movies" type="movie" shared="1"/>
+        <Section id="11" key="2" title="TV Shows" type="show" shared="1"/>
+        <Section id="12" key="3" title="Home Videos" type="movie" shared="0"/>
+      </SharedServer>
+    </MediaContainer>"""
+    respx.get("https://plex.tv/api/servers/machine-123/shared_servers").mock(
+        return_value=httpx.Response(200, text=xml_body)
+    )
+    client = PlexClient(cfg, "plex-tok")
+    try:
+        share = await client.find_share("alice@example.com")
+        assert share is not None
+        assert share.share_id == 99
+        assert share.accepted is True
+        assert share.library_section_ids == [1, 2]
+    finally:
+        await client.close()
+
+
+@respx.mock
 async def test_seerr_import_and_discord_binding() -> None:
     cfg = SeerrConfig(base_url="http://seerr:5055", public_url="https://requests.example.com")
     respx.post("http://seerr:5055/api/v1/user/import-from-plex").mock(
@@ -76,5 +106,35 @@ async def test_seerr_import_and_discord_binding() -> None:
         body = json.loads(notif_route.calls[0].request.content)
         assert body["discordEnabled"] is True
         assert body["discordId"] == "5555"
+    finally:
+        await client.close()
+
+
+@respx.mock
+async def test_plex_list_shared_servers_parses_xml() -> None:
+    cfg = PlexConfig(
+        server_name="TestPlex",
+        machine_identifier="machine-123",
+        allowed_library_ids=[1, 2],
+        watch_url="https://plex.example.com",
+    )
+    xml_body = """<?xml version="1.0" encoding="UTF-8"?>
+    <MediaContainer size="1">
+      <SharedServer id="99" username="aliceplex" email="alice@example.com" acceptedAt="1722002824">
+        <Section id="10" key="1" title="Movies" type="movie" shared="1"/>
+        <Section id="11" key="2" title="TV Shows" type="show" shared="1"/>
+        <Section id="12" key="3" title="Home Videos" type="movie" shared="0"/>
+      </SharedServer>
+    </MediaContainer>"""
+    respx.get("https://plex.tv/api/servers/machine-123/shared_servers").mock(
+        return_value=httpx.Response(200, text=xml_body)
+    )
+    client = PlexClient(cfg, "plex-tok")
+    try:
+        share = await client.find_share("alice@example.com")
+        assert share is not None
+        assert share.share_id == 99
+        assert share.accepted is True
+        assert share.library_section_ids == [1, 2]
     finally:
         await client.close()

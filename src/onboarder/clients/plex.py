@@ -1,7 +1,8 @@
-"""Plex.tv v2 API client for inviting, verifying, and revoking server shares."""
+"""Plex.tv API client for inviting, verifying, and revoking server shares."""
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,7 +25,7 @@ class PlexShareStatus:
 class PlexClient:
     """Async client for plex.tv shared_servers API."""
 
-    BASE_URL = "https://plex.tv/api/v2"
+    BASE_URL = "https://plex.tv"
 
     def __init__(
         self,
@@ -54,12 +55,29 @@ class PlexClient:
     async def list_shared_servers(self) -> list[PlexShareStatus]:
         """List all current and pending server shares for the configured Plex server."""
         resp = await self._client.get(
-            f"/servers/{self.config.machine_identifier}/shared_servers"
+            f"/api/servers/{self.config.machine_identifier}/shared_servers",
+            headers={"Accept": "application/xml"},
         )
         resp.raise_for_status()
-        data = resp.json()
-        items = data if isinstance(data, list) else data.get("sharedServers", [])
-        return [self._parse_share(item) for item in items]
+        root = ET.fromstring(resp.text)
+        shares: list[PlexShareStatus] = []
+        for elem in root.findall("SharedServer"):
+            section_ids = [
+                int(sec.attrib["key"])
+                for sec in elem.findall("Section")
+                if sec.attrib.get("shared") == "1" and "key" in sec.attrib
+            ]
+            accepted_at = (elem.attrib.get("acceptedAt") or "").strip()
+            shares.append(
+                PlexShareStatus(
+                    share_id=int(elem.attrib["id"]),
+                    email=elem.attrib.get("email", ""),
+                    username=elem.attrib.get("username", ""),
+                    accepted=bool(accepted_at),
+                    library_section_ids=section_ids,
+                )
+            )
+        return shares
 
     async def find_share(self, identifier: str) -> PlexShareStatus | None:
         """Find a Plex share by email or username (case-insensitive)."""
@@ -82,13 +100,13 @@ class PlexClient:
                 "allowTuners": False,
             },
         }
-        resp = await self._client.post("/shared_servers", json=payload)
+        resp = await self._client.post("/api/v2/shared_servers", json=payload)
         resp.raise_for_status()
         return self._parse_share(resp.json())
 
     async def revoke_share(self, share_id: int) -> None:
         """Revoke a Plex server share by its share ID."""
-        resp = await self._client.delete(f"/shared_servers/{share_id}")
+        resp = await self._client.delete(f"/api/v2/shared_servers/{share_id}")
         resp.raise_for_status()
 
     @staticmethod
