@@ -261,12 +261,22 @@ class OnboardingOrchestrator:
     async def link_existing_user(
         self,
         discord_user_id: int,
-        email: str,
+        account: str,
     ) -> tuple[AuthentikUser, bool]:
-        """Link an existing Discord member to an existing Authentik account (and Seerr)."""
-        ak_user = await self.authentik.find_user_by_email(email)
+        """Link an existing Discord member to an Authentik account by username or email."""
+        cleaned = account.strip()
+        ak_user: AuthentikUser | None = None
+        if "@" in cleaned:
+            ak_user = await self.authentik.find_user_by_email(cleaned)
+            if ak_user is None:
+                ak_user = await self.authentik.find_user_by_username(cleaned)
+        else:
+            ak_user = await self.authentik.find_user_by_username(cleaned)
+            if ak_user is None:
+                ak_user = await self.authentik.find_user_by_email(cleaned)
+
         if ak_user is None:
-            raise ValueError(f"No Authentik account found with email '{email}'.")
+            raise ValueError(f"No Authentik account found matching '{cleaned}'.")
 
         await self.authentik.set_discord_id(ak_user.pk, discord_user_id, ak_user.attributes)
 

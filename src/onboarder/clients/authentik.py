@@ -116,6 +116,19 @@ class AuthentikClient:
                 return self._parse_user(item)
         return None
 
+    async def find_user_by_username(self, username: str) -> AuthentikUser | None:
+        """Look up an Authentik user by exact (case-insensitive) username."""
+        resp = await self._client.get(
+            "/api/v3/core/users/",
+            params={"username": username.strip(), "page_size": 50},
+        )
+        resp.raise_for_status()
+        target = username.strip().lower()
+        for item in resp.json().get("results", []):
+            if str(item.get("username", "")).strip().lower() == target:
+                return self._parse_user(item)
+        return None
+
     async def list_users(self) -> list[AuthentikUser]:
         """List all Authentik users (handles pagination)."""
         users: list[AuthentikUser] = []

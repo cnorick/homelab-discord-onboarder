@@ -107,3 +107,25 @@ async def test_existing_linked_user_adding_extra_service_skips_prompts(
     ak.add_user_to_groups.assert_awaited_once_with(55, ["grp-natable"])
     ak.create_invitation.assert_not_called()
     plex.invite_user.assert_not_called()
+
+
+async def test_link_existing_user_by_username(
+    sample_config: AppConfig, session_store: SessionStore
+) -> None:
+    existing = AuthentikUser(
+        pk=55,
+        username="alice",
+        email="alice@example.com",
+        name="Alice",
+        groups=["grp-nateflix"],
+        attributes={},
+    )
+    orch, ak, _, seerr = _make_orchestrator(sample_config, session_store)
+    ak.find_user_by_username.return_value = existing
+    seerr.find_user.return_value = SeerrUser(id=12, email="alice@example.com")
+
+    ak_user, seerr_synced = await orch.link_existing_user(discord_user_id=901, account="alice")
+    assert ak_user.username == "alice"
+    assert seerr_synced is True
+    ak.set_discord_id.assert_awaited_once_with(55, 901, {})
+    seerr.set_discord_notification_id.assert_awaited_once_with(12, 901)

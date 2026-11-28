@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 import discord
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 def register_commands(bot: OnboarderBot) -> None:
     """Register all slash commands on the bot's command tree."""
     guild_obj = discord.Object(id=bot.config.discord.guild_id)
+    ak_cache: dict = {"expires": 0.0, "users": []}
 
     async def service_autocomplete(
         interaction: discord.Interaction, current: str
@@ -36,6 +38,32 @@ def register_commands(bot: OnboarderBot) -> None:
         for key, svc in bot.config.services.items():
             if not q or q in key.lower() or q in svc.display_name.lower():
                 choices.append(app_commands.Choice(name=f"{svc.display_name} ({key})", value=key))
+        return choices[:25]
+
+    async def authentik_account_autocomplete(
+        interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        now = time.monotonic()
+        if now > ak_cache["expires"]:
+            try:
+                ak_cache["users"] = await bot.authentik.list_users()
+                ak_cache["expires"] = now + 15.0
+            except httpx.HTTPError:
+                return []
+
+        attr_key = bot.config.authentik.discord_id_attribute
+        q = current.lower().strip()
+        # Show unlinked active users first, then linked ones
+        sorted_users = sorted(
+            (u for u in ak_cache["users"] if u.is_active),
+            key=lambda u: (bool(u.attributes.get(attr_key)), u.username.lower()),
+        )
+        choices = []
+        for u in sorted_users:
+            if not q or q in u.username.lower() or q in u.email.lower():
+                tag = "linked" if u.attributes.get(attr_key) else "unlinked"
+                label = f"{u.username} ({u.email}) [{tag}]" if u.email else f"{u.username} [{tag}]"
+                choices.append(app_commands.Choice(name=label[:100], value=u.username[:100]))
         return choices[:25]
 
     async def _run_add_user(
@@ -217,23 +245,25 @@ def register_commands(bot: OnboarderBot) -> None:
 
     @bot.tree.command(
         name="link-user",
-        description="Link an existing Discord member to an existing Authentik account (admin only).",
+        description="Link a Discord member to an Authentik account by username or email (admin only).",
         guild=guild_obj,
     )
     @app_commands.default_permissions(administrator=True)
+    @app_commands.autocomplete(account=authentik_account_autocomplete)
     @require_admin(bot.config.discord, bot.store)
     async def link_user(
         interaction: discord.Interaction,
         user: discord.Member,
-        email: str,
+        account: str,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
         try:
-            ak_user, seerr_synced = await bot.orchestrator.link_existing_user(user.id, email)
+            ak_user, seerr_synced = await bot.orchestrator.link_existing_user(user.id, account)
         except (ValueError, RuntimeError, httpx.HTTPError, SecurityGuardError) as exc:
             await interaction.followup.send(f"Link failed: `{exc}`", ephemeral=True)
             return
 
+        ak_cache["expires"] = 0.0
         await interaction.followup.send(
             f"Linked {user.mention} to Authentik user `{ak_user.username}` (`{ak_user.email}`). "
             f"Seerr Discord ID synced: `{seerr_synced}`.",
