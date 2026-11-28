@@ -52,6 +52,42 @@ class PlexClient:
         if self._owns_client:
             await self._client.aclose()
 
+    async def _get_owner_identity(self) -> tuple[str, str]:
+        """Return (email, username) of the Plex server owner."""
+        resp = await self._client.get("/api/v2/user")
+        resp.raise_for_status()
+        data = resp.json()
+        return str(data.get("email", "")), str(data.get("username", ""))
+
+    async def resolve_global_library_ids(self) -> list[int]:
+        """Map local library keys (e.g. 1, 2) or global IDs to global plex.tv Section IDs."""
+        resp = await self._client.get(
+            f"/api/servers/{self.config.machine_identifier}",
+            headers={"Accept": "application/xml"},
+        )
+        resp.raise_for_status()
+        root = ET.fromstring(resp.text)
+        key_to_id: dict[int, int] = {}
+        global_ids: set[int] = set()
+        for sec in root.findall(".//Section"):
+            if "id" in sec.attrib and "key" in sec.attrib:
+                gid = int(sec.attrib["id"])
+                key = int(sec.attrib["key"])
+                key_to_id[key] = gid
+                global_ids.add(gid)
+
+        resolved: list[int] = []
+        for configured_id in self.config.allowed_library_ids:
+            if configured_id in global_ids:
+                resolved.append(configured_id)
+            elif configured_id in key_to_id:
+                resolved.append(key_to_id[configured_id])
+            else:
+                raise ValueError(
+                    f"Configured Plex library ID {configured_id} not found on server."
+                )
+        return resolved
+
     async def list_shared_servers(self) -> list[PlexShareStatus]:
         """List all current and pending server shares for the configured Plex server."""
         resp = await self._client.get(
@@ -80,19 +116,41 @@ class PlexClient:
         return shares
 
     async def find_share(self, identifier: str) -> PlexShareStatus | None:
-        """Find a Plex share by email or username (case-insensitive)."""
+        """Find a Plex share by email or username (case-insensitive), including the owner."""
         target = identifier.strip().lower()
         for share in await self.list_shared_servers():
             if share.email.lower() == target or share.username.lower() == target:
                 return share
+
+        owner_email, owner_user = await self._get_owner_identity()
+        if target and (target == owner_email.lower() or target == owner_user.lower()):
+            return PlexShareStatus(
+                share_id=0,
+                email=owner_email,
+                username=owner_user,
+                accepted=True,
+                library_section_ids=list(self.config.allowed_library_ids),
+            )
         return None
 
     async def invite_user(self, email_or_username: str) -> PlexShareStatus:
         """Invite a plex.tv user to only the configured allowed_library_ids."""
+        target = email_or_username.strip()
+        owner_email, owner_user = await self._get_owner_identity()
+        if target.lower() in {owner_email.lower(), owner_user.lower()}:
+            return PlexShareStatus(
+                share_id=0,
+                email=owner_email,
+                username=owner_user,
+                accepted=True,
+                library_section_ids=list(self.config.allowed_library_ids),
+            )
+
+        global_section_ids = await self.resolve_global_library_ids()
         payload = {
             "machineIdentifier": self.config.machine_identifier,
-            "librarySectionIds": list(self.config.allowed_library_ids),
-            "invitedEmail": email_or_username.strip(),
+            "librarySectionIds": global_section_ids,
+            "invitedEmail": target,
             "settings": {
                 "allowSync": False,
                 "allowChannels": False,
@@ -106,6 +164,8 @@ class PlexClient:
 
     async def revoke_share(self, share_id: int) -> None:
         """Revoke a Plex server share by its share ID."""
+        if share_id == 0:
+            return
         resp = await self._client.delete(f"/api/v2/shared_servers/{share_id}")
         resp.raise_for_status()
 

@@ -20,6 +20,22 @@ async def test_plex_invite_only_shares_allowed_libraries() -> None:
         allowed_library_ids=[1, 2],
         watch_url="https://plex.example.com",
     )
+    respx.get("https://plex.tv/api/v2/user").mock(
+        return_value=httpx.Response(200, json={"email": "owner@example.com", "username": "owner"})
+    )
+    respx.get("https://plex.tv/api/servers/machine-123").mock(
+        return_value=httpx.Response(
+            200,
+            text="""<?xml version="1.0" encoding="UTF-8"?>
+            <MediaContainer>
+              <Server>
+                <Section id="1001" key="1" title="Movies"/>
+                <Section id="1002" key="2" title="TV Shows"/>
+                <Section id="1003" key="3" title="Home Videos"/>
+              </Server>
+            </MediaContainer>""",
+        )
+    )
     route = respx.post("https://plex.tv/api/v2/shared_servers").mock(
         return_value=httpx.Response(
             200,
@@ -27,7 +43,7 @@ async def test_plex_invite_only_shares_allowed_libraries() -> None:
                 "id": 77,
                 "invitedEmail": "bob@example.com",
                 "accepted": False,
-                "librarySectionIds": [1, 2],
+                "librarySectionIds": [1001, 1002],
             },
         )
     )
@@ -37,8 +53,8 @@ async def test_plex_invite_only_shares_allowed_libraries() -> None:
         assert share.share_id == 77
         assert not share.accepted
         payload = json.loads(route.calls[0].request.content)
-        assert payload["librarySectionIds"] == [1, 2]
-        assert 3 not in payload["librarySectionIds"]  # Home Videos never included
+        assert payload["librarySectionIds"] == [1001, 1002]
+        assert 1003 not in payload["librarySectionIds"]  # Home Videos never included
     finally:
         await client.close()
 
