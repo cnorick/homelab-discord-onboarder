@@ -95,4 +95,11 @@ class OnboarderBot(commands.Bot):
                 logger.warning("Could not fetch admin channel %s", self.config.discord.admin_channel_id)
                 return
         if isinstance(channel, discord.abc.Messageable):
-            await channel.send(message)
+            try:
+                await channel.send(message)
+            except discord.DiscordException as exc:
+                logger.warning(
+                    "Failed to post to admin channel %s: %s",
+                    self.config.discord.admin_channel_id,
+                    exc,
+                )
