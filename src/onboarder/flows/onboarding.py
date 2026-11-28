@@ -197,7 +197,8 @@ class OnboardingOrchestrator:
         seerr_synced = False
         if self.seerr is not None:
             try:
-                await self.seerr.import_from_plex()
+                if share.plex_user_id:
+                    await self.seerr.import_from_plex(plex_ids=[share.plex_user_id])
                 seerr_user = await self.seerr.find_user(
                     email=share.email or session.email,
                     plex_username=share.username,

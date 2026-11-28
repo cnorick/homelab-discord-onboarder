@@ -92,8 +92,8 @@ async def test_plex_list_shared_servers_parses_xml() -> None:
 @respx.mock
 async def test_seerr_import_and_discord_binding() -> None:
     cfg = SeerrConfig(base_url="http://seerr:5055", public_url="https://requests.example.com")
-    respx.post("http://seerr:5055/api/v1/user/import-from-plex").mock(
-        return_value=httpx.Response(200, json=[])
+    import_route = respx.post("http://seerr:5055/api/v1/user/import-from-plex").mock(
+        return_value=httpx.Response(201, json={"createdUsers": [], "refreshedUsers": 1})
     )
     respx.get("http://seerr:5055/api/v1/user").mock(
         return_value=httpx.Response(
@@ -115,7 +115,8 @@ async def test_seerr_import_and_discord_binding() -> None:
     )
     client = SeerrClient(cfg, "seerr-key")
     try:
-        await client.import_from_plex()
+        await client.import_from_plex(plex_ids=["60913853"])
+        assert json.loads(import_route.calls[0].request.content) == {"plexIds": ["60913853"]}
         user = await client.find_user(plex_username="bobplex")
         assert user is not None and user.id == 12
         await client.set_discord_notification_id(user.id, 5555)

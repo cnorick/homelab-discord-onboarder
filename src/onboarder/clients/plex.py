@@ -20,6 +20,7 @@ class PlexShareStatus:
     username: str
     accepted: bool
     library_section_ids: list[int] = field(default_factory=list)
+    plex_user_id: str | None = None
 
 
 class PlexClient:
@@ -111,6 +112,7 @@ class PlexClient:
                     username=elem.attrib.get("username", ""),
                     accepted=bool(accepted_at),
                     library_section_ids=section_ids,
+                    plex_user_id=elem.attrib.get("userID") or None,
                 )
             )
         return shares
@@ -179,10 +181,12 @@ class PlexClient:
             int(s["id"]) if isinstance(s, dict) else int(s)
             for s in (item.get("librarySectionIds") or item.get("libraries") or [])
         ]
+        uid = item.get("invitedId") or invited.get("id")
         return PlexShareStatus(
             share_id=int(item["id"]),
             email=email,
             username=username,
             accepted=accepted,
             library_section_ids=sections,
+            plex_user_id=str(uid) if uid is not None else None,
         )

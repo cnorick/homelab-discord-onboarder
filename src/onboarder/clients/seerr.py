@@ -44,12 +44,16 @@ class SeerrClient:
         if self._owns_client:
             await self._client.aclose()
 
-    async def import_from_plex(self) -> list[SeerrUser]:
+    async def import_from_plex(self, plex_ids: list[str] | None = None) -> list[SeerrUser]:
         """Trigger Seerr to import/sync users from the linked Plex server."""
-        resp = await self._client.post("/api/v1/user/import-from-plex", json={})
+        payload = {"plexIds": [str(pid) for pid in plex_ids]} if plex_ids else {}
+        resp = await self._client.post("/api/v1/user/import-from-plex", json=payload)
         resp.raise_for_status()
         data = resp.json()
-        items = data if isinstance(data, list) else data.get("results", [])
+        if isinstance(data, list):
+            items = data
+        else:
+            items = data.get("createdUsers") or data.get("results") or []
         return [self._parse_user(item) for item in items]
 
     async def find_user(

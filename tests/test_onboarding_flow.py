@@ -79,12 +79,13 @@ async def test_new_nateflix_user_flows_through_plex_seerr_and_authentik_invite(
         username="watcherplex",
         accepted=True,
         library_section_ids=[1, 2],
+        plex_user_id="60913853",
     )
     res3 = await orch.check_plex_accepted(discord_user_id=800)
     assert res3.step == OnboardingStep.AWAITING_AUTHENTIK_CLAIM
     assert res3.invite_url is not None
     assert res3.seerr_synced is True
-    seerr.import_from_plex.assert_awaited_once()
+    seerr.import_from_plex.assert_awaited_once_with(plex_ids=["60913853"])
     seerr.set_discord_notification_id.assert_awaited_once_with(9, 800)
     ak.create_invitation.assert_awaited_once()
 
