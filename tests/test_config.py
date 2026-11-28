@@ -31,3 +31,16 @@ def test_requires_plex_without_plex_config_fails(sample_config: AppConfig) -> No
     data["plex"] = None
     with pytest.raises(ValueError, match="plex"):
         AppConfig.model_validate(data)
+
+
+async def test_dynamic_bot_admins_crud(session_store) -> None:
+    assert not await session_store.is_bot_admin(111)
+    await session_store.add_bot_admin(111, added_by=4001)
+    assert await session_store.is_bot_admin(111)
+    admins = await session_store.list_bot_admins()
+    assert len(admins) == 1
+    assert admins[0][0] == 111
+    assert admins[0][1] == 4001
+    assert await session_store.remove_bot_admin(111) is True
+    assert await session_store.remove_bot_admin(111) is False
+    assert not await session_store.is_bot_admin(111)

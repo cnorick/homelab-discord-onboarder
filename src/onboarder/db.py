@@ -63,6 +63,15 @@ class SessionStore:
             )
             """
         )
+        await self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bot_admins (
+                discord_user_id INTEGER PRIMARY KEY,
+                added_by INTEGER NOT NULL,
+                added_at TEXT NOT NULL
+            )
+            """
+        )
         await self._conn.commit()
 
     async def close(self) -> None:
@@ -142,6 +151,50 @@ class SessionStore:
         ) as cursor:
             rows = await cursor.fetchall()
         return [self._row_to_session(r) for r in rows]
+
+    async def add_bot_admin(self, discord_user_id: int, added_by: int) -> None:
+        """Grant bot-admin permission to a Discord user."""
+        conn = self._require_conn()
+        now = datetime.now(UTC).isoformat()
+        await conn.execute(
+            """
+            INSERT INTO bot_admins (discord_user_id, added_by, added_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(discord_user_id) DO UPDATE SET
+                added_by = excluded.added_by,
+                added_at = excluded.added_at
+            """,
+            (discord_user_id, added_by, now),
+        )
+        await conn.commit()
+
+    async def remove_bot_admin(self, discord_user_id: int) -> bool:
+        """Revoke dynamic bot-admin permission; returns True if a row was deleted."""
+        conn = self._require_conn()
+        cursor = await conn.execute(
+            "DELETE FROM bot_admins WHERE discord_user_id = ?",
+            (discord_user_id,),
+        )
+        await conn.commit()
+        return cursor.rowcount > 0
+
+    async def is_bot_admin(self, discord_user_id: int) -> bool:
+        """Check if a Discord user has dynamic bot-admin permission."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT 1 FROM bot_admins WHERE discord_user_id = ?",
+            (discord_user_id,),
+        ) as cursor:
+            return (await cursor.fetchone()) is not None
+
+    async def list_bot_admins(self) -> list[tuple[int, int, str]]:
+        """List all dynamic bot admins as (discord_user_id, added_by, added_at)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT discord_user_id, added_by, added_at FROM bot_admins ORDER BY added_at ASC"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [(int(r["discord_user_id"]), int(r["added_by"]), str(r["added_at"])) for r in rows]
 
     @staticmethod
     def _row_to_session(row: aiosqlite.Row) -> OnboardingSession:

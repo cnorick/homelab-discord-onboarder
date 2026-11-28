@@ -28,6 +28,9 @@ async def async_main() -> None:
         raise RuntimeError("AUTHENTIK_API_TOKEN is required.")
 
     config = load_config(env.config_path)
+    for admin_id in env.parsed_admin_user_ids():
+        if admin_id not in config.discord.admin_user_ids:
+            config.discord.admin_user_ids.append(admin_id)
     store = SessionStore(env.data_dir / "onboarder.db")
     await store.init()
 

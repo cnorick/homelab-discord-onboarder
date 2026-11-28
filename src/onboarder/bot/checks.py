@@ -6,10 +6,15 @@ import discord
 from discord import app_commands
 
 from onboarder.config import DiscordConfig
+from onboarder.db import SessionStore
 
 
-def is_configured_admin(interaction: discord.Interaction, config: DiscordConfig) -> bool:
-    """Verify the invoking user is an authorized admin in the configured guild."""
+async def is_configured_admin(
+    interaction: discord.Interaction,
+    config: DiscordConfig,
+    store: SessionStore | None = None,
+) -> bool:
+    """Verify the invoking user is a permanent or dynamic bot admin in the guild."""
     if interaction.guild_id != config.guild_id:
         return False
 
@@ -24,14 +29,17 @@ def is_configured_admin(interaction: discord.Interaction, config: DiscordConfig)
         if any(rid in member_role_ids for rid in config.admin_role_ids):
             return True
 
+    if store is not None and await store.is_bot_admin(user.id):
+        return True
+
     return False
 
 
-def require_admin(config: DiscordConfig):
-    """App-command check decorator enforcing configured admin permissions."""
+def require_admin(config: DiscordConfig, store: SessionStore | None = None):
+    """App-command check decorator enforcing configured or dynamic bot-admin permissions."""
 
     async def predicate(interaction: discord.Interaction) -> bool:
-        if not is_configured_admin(interaction, config):
+        if not await is_configured_admin(interaction, config, store):
             raise app_commands.CheckFailure("You do not have permission to run this command.")
         return True
 

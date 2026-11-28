@@ -88,7 +88,7 @@ def register_commands(bot: OnboarderBot) -> None:
     )
     @app_commands.default_permissions(administrator=True)
     @app_commands.autocomplete(service=service_autocomplete)
-    @require_admin(bot.config.discord)
+    @require_admin(bot.config.discord, bot.store)
     async def add_user(
         interaction: discord.Interaction,
         user: discord.Member,
@@ -126,7 +126,7 @@ def register_commands(bot: OnboarderBot) -> None:
     )
     @app_commands.default_permissions(administrator=True)
     @app_commands.autocomplete(service=service_autocomplete)
-    @require_admin(bot.config.discord)
+    @require_admin(bot.config.discord, bot.store)
     async def remove_user(
         interaction: discord.Interaction,
         user: discord.Member,
@@ -169,7 +169,7 @@ def register_commands(bot: OnboarderBot) -> None:
         guild=guild_obj,
     )
     @app_commands.default_permissions(administrator=True)
-    @require_admin(bot.config.discord)
+    @require_admin(bot.config.discord, bot.store)
     async def user_status(interaction: discord.Interaction, user: discord.Member) -> None:
         await interaction.response.defer(ephemeral=True)
         ak_user = await bot.authentik.find_user_by_discord_id(user.id)
@@ -221,7 +221,7 @@ def register_commands(bot: OnboarderBot) -> None:
         guild=guild_obj,
     )
     @app_commands.default_permissions(administrator=True)
-    @require_admin(bot.config.discord)
+    @require_admin(bot.config.discord, bot.store)
     async def link_user(
         interaction: discord.Interaction,
         user: discord.Member,
@@ -246,7 +246,7 @@ def register_commands(bot: OnboarderBot) -> None:
         guild=guild_obj,
     )
     @app_commands.default_permissions(administrator=True)
-    @require_admin(bot.config.discord)
+    @require_admin(bot.config.discord, bot.store)
     async def resend_invite(interaction: discord.Interaction, user: discord.Member) -> None:
         await interaction.response.defer(ephemeral=True)
         session = await bot.store.get(user.id)
@@ -289,7 +289,7 @@ def register_commands(bot: OnboarderBot) -> None:
         guild=guild_obj,
     )
     @app_commands.default_permissions(administrator=True)
-    @require_admin(bot.config.discord)
+    @require_admin(bot.config.discord, bot.store)
     async def list_users(interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         ak_users = await bot.authentik.list_users()
@@ -358,3 +358,83 @@ def register_commands(bot: OnboarderBot) -> None:
 
         embeds = [build_welcome_embed(bot.config, svc) for svc in matching[:5]]
         await interaction.followup.send(embeds=embeds, ephemeral=True)
+
+    @bot.tree.command(
+        name="add-bot-admin",
+        description="Allow another Discord user to run bot onboarding commands (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @require_admin(bot.config.discord, bot.store)
+    async def add_bot_admin(interaction: discord.Interaction, user: discord.Member) -> None:
+        if user.bot:
+            await interaction.response.send_message("Cannot add a bot as a bot admin.", ephemeral=True)
+            return
+        if user.id in bot.config.discord.admin_user_ids:
+            await interaction.response.send_message(
+                f"{user.mention} is already a permanent bot admin.", ephemeral=True
+            )
+            return
+        await bot.store.add_bot_admin(user.id, added_by=interaction.user.id)
+        await interaction.response.send_message(
+            f"Granted bot-admin permissions to {user.mention} (Discord bot commands only; no Authentik admin access).",
+            ephemeral=True,
+        )
+        await bot.log_admin_event(
+            f"🔑 {interaction.user.mention} added {user.mention} as a dynamic bot admin."
+        )
+
+    @bot.tree.command(
+        name="remove-bot-admin",
+        description="Revoke dynamic bot-admin permissions from a Discord user (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @require_admin(bot.config.discord, bot.store)
+    async def remove_bot_admin(interaction: discord.Interaction, user: discord.Member) -> None:
+        if user.id in bot.config.discord.admin_user_ids:
+            await interaction.response.send_message(
+                f"{user.mention} is a permanent admin configured in `config.yaml`/`.env` and cannot be removed.",
+                ephemeral=True,
+            )
+            return
+        removed = await bot.store.remove_bot_admin(user.id)
+        if not removed:
+            await interaction.response.send_message(
+                f"{user.mention} is not a dynamic bot admin.", ephemeral=True
+            )
+            return
+        await interaction.response.send_message(
+            f"Revoked dynamic bot-admin permissions from {user.mention}.", ephemeral=True
+        )
+        await bot.log_admin_event(
+            f"🔒 {interaction.user.mention} removed {user.mention} from dynamic bot admins."
+        )
+
+    @bot.tree.command(
+        name="list-bot-admins",
+        description="List permanent and dynamic Discord bot admins (admin only).",
+        guild=guild_obj,
+    )
+    @app_commands.default_permissions(administrator=True)
+    @require_admin(bot.config.discord, bot.store)
+    async def list_bot_admins(interaction: discord.Interaction) -> None:
+        perm_ids = bot.config.discord.admin_user_ids
+        dyn_admins = await bot.store.list_bot_admins()
+
+        embed = discord.Embed(
+            title="Discord Bot Admins",
+            color=bot.config.branding.embed_color_int,
+        )
+        embed.add_field(
+            name=f"Permanent Admins (config/env) ({len(perm_ids)})",
+            value="\n".join(f"• <@{uid}>" for uid in perm_ids) or "None",
+            inline=False,
+        )
+        embed.add_field(
+            name=f"Dynamic Bot Admins ({len(dyn_admins)})",
+            value="\n".join(f"• <@{uid}> (added by <@{by}>)" for uid, by, _ in dyn_admins)
+            or "None",
+            inline=False,
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)

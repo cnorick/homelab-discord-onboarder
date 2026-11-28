@@ -18,9 +18,19 @@ class EnvSettings(BaseSettings):
     authentik_api_token: str = ""
     plex_token: str = ""
     seerr_api_key: str = ""
+    discord_admin_user_ids: str = ""
     config_path: Path = Path("config.yaml")
     data_dir: Path = Path("data")
     log_level: str = "INFO"
+
+    def parsed_admin_user_ids(self) -> list[int]:
+        """Parse comma-separated permanent admin Discord user IDs from env."""
+        ids: list[int] = []
+        for raw in self.discord_admin_user_ids.split(","):
+            cleaned = raw.strip()
+            if cleaned:
+                ids.append(int(cleaned))
+        return ids
 
 
 class BrandingConfig(BaseModel):
