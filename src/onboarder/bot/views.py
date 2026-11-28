@@ -155,7 +155,7 @@ class AccountDetailsModal(discord.ui.Modal, title="Account Details"):
             self.remove_item(self.plex_input)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         plex_val = self.plex_input.value.strip() if self.plex_input in self.children else None
         try:
             result = await self.bot.orchestrator.submit_email_and_plex(
@@ -169,7 +169,7 @@ class AccountDetailsModal(discord.ui.Modal, title="Account Details"):
             return
 
         embed, view = build_step_embed_and_view(self.bot, result)
-        kwargs: dict = {"embed": embed, "ephemeral": True}
+        kwargs: dict = {"embed": embed}
         if view is not None:
             kwargs["view"] = view
         await interaction.followup.send(**kwargs)
@@ -228,7 +228,7 @@ class CheckPlexAcceptView(discord.ui.View):
     async def verify_plex(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         try:
             result = await self.bot.orchestrator.check_plex_accepted(interaction.user.id)
         except Exception as exc:
@@ -245,7 +245,7 @@ class CheckPlexAcceptView(discord.ui.View):
             return
 
         embed, view = build_step_embed_and_view(self.bot, result)
-        kwargs: dict = {"embed": embed, "ephemeral": True}
+        kwargs: dict = {"embed": embed}
         if view is not None:
             kwargs["view"] = view
         await interaction.followup.send(**kwargs)
