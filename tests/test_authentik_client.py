@@ -91,3 +91,39 @@ async def test_create_invitation_binds_email_groups_and_discord_id(
         assert '"discord_id"' in sent
     finally:
         await client.close()
+
+
+@respx.mock
+async def test_create_user_sanitizes_and_handles_collision(ak_config: AuthentikConfig) -> None:
+    respx.get("http://authentik:9000/api/v3/core/users/", params={"username": "alice_bob", "page_size": 50}).mock(
+        return_value=httpx.Response(
+            200,
+            json={"results": [{"pk": 1, "username": "alice_bob", "email": "other@example.com"}]},
+        )
+    )
+    respx.get("http://authentik:9000/api/v3/core/users/", params={"username": "alice_bob_999", "page_size": 50}).mock(
+        return_value=httpx.Response(200, json={"results": []})
+    )
+    create_route = respx.post("http://authentik:9000/api/v3/core/users/").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "pk": 22,
+                "username": "alice_bob_999",
+                "email": "alice@example.com",
+                "name": "Alice Bob",
+                "groups": [],
+                "attributes": {"discord_id": "999"},
+                "is_active": True,
+            },
+        )
+    )
+    client = AuthentikClient(ak_config, "tok", {"grp-user"})
+    try:
+        user = await client.create_user("Alice_Bob!", "Alice Bob", "alice@example.com", 999)
+        assert user.pk == 22
+        assert user.username == "alice_bob_999"
+        body = create_route.calls[0].request.content.decode()
+        assert '"type":"internal"' in body or '"type": "internal"' in body
+    finally:
+        await client.close()

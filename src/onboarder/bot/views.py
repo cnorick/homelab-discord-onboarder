@@ -45,6 +45,20 @@ def build_welcome_embed(
                 "2. Set your password or link your Google account."
             )
         embed.add_field(name="Account Setup", value=claim_note, inline=False)
+    else:
+        if service.requires_plex and config.plex is not None:
+            signin_note = (
+                f"Your **{branding.portal_name}** account is ready! "
+                f"Open [{branding.portal_name}]({branding.portal_url}) and click "
+                f"**Continue with {config.plex.authentik_source_name}** — no separate password needed."
+            )
+        else:
+            signin_note = (
+                f"Your **{branding.portal_name}** account is ready! "
+                f"Open [{branding.portal_name}]({branding.portal_url}) and click "
+                "**Continue with Google** (if using a Google/Gmail address) to sign right in."
+            )
+        embed.add_field(name="How to Sign In", value=signin_note, inline=False)
 
     if service.links:
         lines = []
@@ -162,6 +176,8 @@ class AccountDetailsModal(discord.ui.Modal, title="Account Details"):
                 discord_user_id=interaction.user.id,
                 email=self.email_input.value.strip(),
                 plex_identifier=plex_val or None,
+                username=interaction.user.name,
+                display_name=interaction.user.display_name,
             )
         except Exception as exc:
             logger.exception("Failed processing modal for user %s", interaction.user.id)
@@ -230,7 +246,11 @@ class CheckPlexAcceptView(discord.ui.View):
     ) -> None:
         await interaction.response.defer()
         try:
-            result = await self.bot.orchestrator.check_plex_accepted(interaction.user.id)
+            result = await self.bot.orchestrator.check_plex_accepted(
+                interaction.user.id,
+                username=interaction.user.name,
+                display_name=interaction.user.display_name,
+            )
         except Exception as exc:
             logger.exception("Error checking Plex invite for %s", interaction.user.id)
             await interaction.followup.send(f"Could not verify Plex invite: `{exc}`", ephemeral=True)

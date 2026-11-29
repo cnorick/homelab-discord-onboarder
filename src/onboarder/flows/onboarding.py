@@ -114,6 +114,8 @@ class OnboardingOrchestrator:
         discord_user_id: int,
         email: str,
         plex_identifier: str | None = None,
+        username: str | None = None,
+        display_name: str | None = None,
     ) -> FlowResult:
         """Process the user's submitted email (and optional Plex email/username)."""
         session = await self.store.get(discord_user_id)
@@ -151,11 +153,20 @@ class OnboardingOrchestrator:
                     message="Plex server invite sent; waiting for user to accept.",
                 )
 
-            return await self._finalize_plex_and_authentik(session, service, share, ak_user)
+            return await self._finalize_plex_and_authentik(
+                session, service, share, ak_user, username=username, display_name=display_name
+            )
 
-        return await self._finalize_authentik(session, service, ak_user)
+        return await self._finalize_authentik(
+            session, service, ak_user, username=username, display_name=display_name
+        )
 
-    async def check_plex_accepted(self, discord_user_id: int) -> FlowResult:
+    async def check_plex_accepted(
+        self,
+        discord_user_id: int,
+        username: str | None = None,
+        display_name: str | None = None,
+    ) -> FlowResult:
         """Verify whether the user has accepted their Plex server invite."""
         session = await self.store.get(discord_user_id)
         if session is None:
@@ -184,7 +195,9 @@ class OnboardingOrchestrator:
         elif session.email:
             ak_user = await self.authentik.find_user_by_email(session.email)
 
-        return await self._finalize_plex_and_authentik(session, service, share, ak_user)
+        return await self._finalize_plex_and_authentik(
+            session, service, share, ak_user, username=username, display_name=display_name
+        )
 
     async def _finalize_plex_and_authentik(
         self,
@@ -192,6 +205,8 @@ class OnboardingOrchestrator:
         service: ServiceConfig,
         share: PlexShareStatus,
         ak_user: AuthentikUser | None,
+        username: str | None = None,
+        display_name: str | None = None,
     ) -> FlowResult:
         """Import Plex user into Seerr (binding Discord ID), then provision Authentik."""
         seerr_synced = False
@@ -215,7 +230,9 @@ class OnboardingOrchestrator:
             except Exception:
                 logger.exception("Seerr sync failed for discord_user_id=%s", session.discord_user_id)
 
-        result = await self._finalize_authentik(session, service, ak_user)
+        result = await self._finalize_authentik(
+            session, service, ak_user, username=username, display_name=display_name
+        )
         result.plex_share = share
         result.seerr_synced = seerr_synced
         return result
@@ -225,38 +242,31 @@ class OnboardingOrchestrator:
         session: OnboardingSession,
         service: ServiceConfig,
         ak_user: AuthentikUser | None,
+        username: str | None = None,
+        display_name: str | None = None,
     ) -> FlowResult:
-        """Either add existing Authentik user to groups or mint a single-use invitation."""
-        if ak_user is not None:
-            await self.authentik.add_user_to_groups(ak_user.pk, service.authentik_group_ids)
-            session.authentik_user_id = ak_user.pk
-            session.step = OnboardingStep.COMPLETED
-            await self.store.upsert(session)
-            return FlowResult(
-                step=OnboardingStep.COMPLETED,
-                session=session,
-                service=service,
-                authentik_user=ak_user,
-                message="Added existing Authentik user to service group(s).",
+        """Create Authentik user if needed and add them to allowlisted group(s)."""
+        if ak_user is None:
+            if not session.email:
+                raise ValueError("Cannot create Authentik user without an email address.")
+            fallback_user = session.email.split("@")[0]
+            ak_user = await self.authentik.create_user(
+                username=username or fallback_user,
+                name=display_name or username or fallback_user,
+                email=session.email,
+                discord_user_id=session.discord_user_id,
             )
 
-        if not session.email:
-            raise ValueError("Cannot create Authentik invitation without an email address.")
-
-        invite_url = await self.authentik.create_invitation(
-            email=session.email,
-            discord_user_id=session.discord_user_id,
-            group_ids=service.authentik_group_ids,
-        )
-        session.authentik_invite_url = invite_url
-        session.step = OnboardingStep.AWAITING_AUTHENTIK_CLAIM
+        await self.authentik.add_user_to_groups(ak_user.pk, service.authentik_group_ids)
+        session.authentik_user_id = ak_user.pk
+        session.step = OnboardingStep.COMPLETED
         await self.store.upsert(session)
         return FlowResult(
-            step=OnboardingStep.AWAITING_AUTHENTIK_CLAIM,
+            step=OnboardingStep.COMPLETED,
             session=session,
             service=service,
-            invite_url=invite_url,
-            message="Created single-use Authentik invitation.",
+            authentik_user=ak_user,
+            message="Provisioned Authentik user and assigned group(s).",
         )
 
     async def link_existing_user(

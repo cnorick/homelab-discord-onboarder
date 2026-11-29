@@ -23,7 +23,14 @@ def _make_orchestrator(
     ak = AsyncMock()
     ak.find_user_by_discord_id.return_value = ak_by_discord
     ak.find_user_by_email.return_value = ak_by_email
-    ak.create_invitation.return_value = "https://auth.example.com/if/flow/test/?itoken=xyz"
+    ak.create_user.return_value = AuthentikUser(
+        pk=77,
+        username="newuser",
+        email="user@example.com",
+        name="New User",
+        groups=[],
+        attributes={},
+    )
 
     plex = AsyncMock()
     plex.find_share.return_value = plex_share
@@ -39,7 +46,7 @@ def _make_orchestrator(
     return orch, ak, plex, seerr
 
 
-async def test_new_natable_user_gets_authentik_invite_without_plex(
+async def test_new_natable_user_is_precreated_without_plex(
     sample_config: AppConfig, session_store: SessionStore
 ) -> None:
     orch, ak, plex, _ = _make_orchestrator(sample_config, session_store)
@@ -47,18 +54,25 @@ async def test_new_natable_user_gets_authentik_invite_without_plex(
     res1 = await orch.start_onboarding(discord_user_id=700, service_key="natable", initiated_by=4001)
     assert res1.step == OnboardingStep.AWAITING_EMAIL
 
-    res2 = await orch.submit_email_and_plex(discord_user_id=700, email="reader@example.com")
-    assert res2.step == OnboardingStep.AWAITING_AUTHENTIK_CLAIM
-    assert res2.invite_url is not None
+    res2 = await orch.submit_email_and_plex(
+        discord_user_id=700,
+        email="reader@example.com",
+        username="reader_discord",
+        display_name="Reader",
+    )
+    assert res2.step == OnboardingStep.COMPLETED
+    assert res2.invite_url is None
     plex.invite_user.assert_not_called()
-    ak.create_invitation.assert_awaited_once_with(
+    ak.create_user.assert_awaited_once_with(
+        username="reader_discord",
+        name="Reader",
         email="reader@example.com",
         discord_user_id=700,
-        group_ids=["grp-natable"],
     )
+    ak.add_user_to_groups.assert_awaited_once_with(77, ["grp-natable"])
 
 
-async def test_new_nateflix_user_flows_through_plex_seerr_and_authentik_invite(
+async def test_new_nateflix_user_flows_through_plex_seerr_and_precreates_authentik(
     sample_config: AppConfig, session_store: SessionStore
 ) -> None:
     orch, ak, plex, seerr = _make_orchestrator(sample_config, session_store)
@@ -81,13 +95,16 @@ async def test_new_nateflix_user_flows_through_plex_seerr_and_authentik_invite(
         library_section_ids=[1, 2],
         plex_user_id="60913853",
     )
-    res3 = await orch.check_plex_accepted(discord_user_id=800)
-    assert res3.step == OnboardingStep.AWAITING_AUTHENTIK_CLAIM
-    assert res3.invite_url is not None
+    res3 = await orch.check_plex_accepted(
+        discord_user_id=800, username="watcher_discord", display_name="Watcher"
+    )
+    assert res3.step == OnboardingStep.COMPLETED
+    assert res3.invite_url is None
     assert res3.seerr_synced is True
     seerr.import_from_plex.assert_awaited_once_with(plex_ids=["60913853"])
     seerr.set_discord_notification_id.assert_awaited_once_with(9, 800)
-    ak.create_invitation.assert_awaited_once()
+    ak.create_user.assert_awaited_once()
+    ak.add_user_to_groups.assert_awaited_once_with(77, ["grp-nateflix"])
 
 
 async def test_existing_linked_user_adding_extra_service_skips_prompts(

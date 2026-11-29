@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -162,6 +163,36 @@ class AuthentikClient:
             json={"attributes": merged},
         )
         resp.raise_for_status()
+
+    async def create_user(
+        self,
+        username: str,
+        name: str,
+        email: str,
+        discord_user_id: int,
+    ) -> AuthentikUser:
+        """Create an internal Authentik user pre-linked to their Discord ID."""
+        sanitized = re.sub(r"[^a-z0-9_.-]", "", username.strip().lower())
+        base = sanitized or f"user_{discord_user_id}"
+        candidate = base[:100]
+        if await self.find_user_by_username(candidate) is not None:
+            candidate = f"{base[:85]}_{discord_user_id % 10000}"
+            if await self.find_user_by_username(candidate) is not None:
+                candidate = f"user_{discord_user_id}"
+
+        payload = {
+            "username": candidate,
+            "name": (name or candidate).strip()[:150],
+            "email": email.strip(),
+            "type": "internal",
+            "is_active": True,
+            "attributes": {
+                self.config.discord_id_attribute: str(discord_user_id),
+            },
+        }
+        resp = await self._client.post("/api/v3/core/users/", json=payload)
+        resp.raise_for_status()
+        return self._parse_user(resp.json())
 
     async def add_user_to_groups(self, user_id: int, group_ids: list[str]) -> None:
         """Add an Authentik user to one or more allowlisted non-admin groups."""
