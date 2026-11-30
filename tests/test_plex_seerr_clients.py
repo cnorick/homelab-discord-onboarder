@@ -160,8 +160,11 @@ async def test_seerr_import_and_discord_binding() -> None:
             },
         )
     )
+    respx.get("http://seerr:5055/api/v1/user/12/settings/notifications").mock(
+        return_value=httpx.Response(200, json={"discordIds": []})
+    )
     notif_route = respx.post("http://seerr:5055/api/v1/user/12/settings/notifications").mock(
-        return_value=httpx.Response(200, json={"discordId": "5555"})
+        return_value=httpx.Response(200, json={"discordIds": ["5555"]})
     )
     client = SeerrClient(cfg, "seerr-key")
     try:
@@ -172,6 +175,6 @@ async def test_seerr_import_and_discord_binding() -> None:
         await client.set_discord_notification_id(user.id, 5555)
         body = json.loads(notif_route.calls[0].request.content)
         assert body["discordEnabled"] is True
-        assert body["discordId"] == "5555"
+        assert body["discordIds"] == ["5555"]
     finally:
         await client.close()

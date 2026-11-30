@@ -72,9 +72,13 @@ class SeerrClient:
 
         for item in results:
             u = self._parse_user(item)
-            if target_email and u.email.lower() == target_email:
-                return u
-            if target_plex and u.plex_username and u.plex_username.lower() == target_plex:
+            if (target_email and u.email.lower() == target_email) or (
+                target_plex and u.plex_username and u.plex_username.lower() == target_plex
+            ):
+                notif_resp = await self._client.get(f"/api/v1/user/{u.id}/settings/notifications")
+                if notif_resp.status_code < 400:
+                    ids = [str(d) for d in (notif_resp.json().get("discordIds") or []) if d]
+                    u.discord_id = ", ".join(ids) if ids else None
                 return u
         return None
 
@@ -84,11 +88,20 @@ class SeerrClient:
         discord_user_id: int,
     ) -> None:
         """Bind a user's Discord ID in Seerr so request notifications @mention them."""
+        existing_ids: list[str] = []
+        get_resp = await self._client.get(f"/api/v1/user/{seerr_user_id}/settings/notifications")
+        if get_resp.status_code < 400:
+            existing_ids = [str(d) for d in (get_resp.json().get("discordIds") or []) if d]
+
+        target_id = str(discord_user_id)
+        if target_id not in existing_ids:
+            existing_ids.append(target_id)
+
         resp = await self._client.post(
             f"/api/v1/user/{seerr_user_id}/settings/notifications",
             json={
                 "discordEnabled": True,
-                "discordId": str(discord_user_id),
+                "discordIds": existing_ids,
             },
         )
         resp.raise_for_status()
