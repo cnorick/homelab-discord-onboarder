@@ -29,6 +29,9 @@ class AuthentikUser:
     groups: list[str] = field(default_factory=list)
     attributes: dict[str, Any] = field(default_factory=dict)
     is_active: bool = True
+    last_login: str | None = None
+    date_joined: str | None = None
+    user_type: str = "internal"
 
 
 class AuthentikClient:
@@ -296,4 +299,7 @@ class AuthentikClient:
             groups=[str(g) for g in (item.get("groups") or [])],
             attributes=dict(item.get("attributes") or {}),
             is_active=bool(item.get("is_active", True)),
+            last_login=item.get("last_login"),
+            date_joined=item.get("date_joined"),
+            user_type=str(item.get("type", "internal")),
         )

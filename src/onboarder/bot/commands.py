@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import discord
@@ -23,6 +24,17 @@ if TYPE_CHECKING:
     from onboarder.bot.client import OnboarderBot
 
 logger = logging.getLogger(__name__)
+
+
+def _format_discord_ts(iso_ts: str | None) -> str:
+    """Format an ISO-8601 timestamp as a Discord relative + short date timestamp."""
+    if not iso_ts:
+        return "Never"
+    try:
+        unix = int(datetime.fromisoformat(iso_ts.replace("Z", "+00:00")).timestamp())
+        return f"<t:{unix}:R> (<t:{unix}:d>)"
+    except ValueError:
+        return iso_ts
 
 
 def register_commands(bot: OnboarderBot) -> None:
@@ -207,31 +219,50 @@ def register_commands(bot: OnboarderBot) -> None:
             title=f"Status: {user.display_name}",
             color=bot.config.branding.embed_color_int,
         )
+        if user.id in bot.config.discord.admin_user_ids:
+            bot_role = "Permanent Bot Admin"
+        elif await bot.store.is_bot_admin(user.id):
+            bot_role = "Dynamic Bot Admin"
+        else:
+            bot_role = "Member"
+        embed.set_footer(text=f"Discord ID: {user.id} · Bot Role: {bot_role}")
+
         if ak_user:
             allowed_names = [
                 bot.group_names.get(g, g) for g in ak_user.groups if g in bot.group_names
             ]
+            plex_uid_attr = ak_user.attributes.get(bot.config.authentik.plex_user_id_attribute)
             embed.add_field(
                 name="Authentik",
-                value=f"Username: `{ak_user.username}`\nEmail: `{ak_user.email}`\nGroups: `{allowed_names or ['none']}`",
+                value=(
+                    f"Username: `{ak_user.username}` (`{ak_user.user_type}`, active=`{ak_user.is_active}`)\n"
+                    f"Email: `{ak_user.email}`\n"
+                    f"Last Login: {_format_discord_ts(ak_user.last_login)}\n"
+                    f"Joined: {_format_discord_ts(ak_user.date_joined)}\n"
+                    f"Plex User ID: `{plex_uid_attr or 'unset'}`\n"
+                    f"Groups: `{allowed_names or ['none']}`"
+                ),
                 inline=False,
             )
             if bot.plex is not None:
-                plex_lookup = str(
-                    ak_user.attributes.get(bot.config.authentik.plex_user_id_attribute)
-                    or ak_user.email
-                )
+                plex_lookup = str(plex_uid_attr or ak_user.email)
                 share = await bot.plex.find_share(plex_lookup)
                 plex_txt = (
-                    f"Shared (`accepted={share.accepted}`, libraries=`{share.library_section_ids}`)"
+                    f"User: `{share.username or share.email}` (ID `{share.plex_user_id or 'owner'}`)\n"
+                    f"Accepted: `{share.accepted}` · Libraries: `{share.library_section_ids}`"
                     if share
                     else "Not shared"
                 )
                 embed.add_field(name="Plex", value=plex_txt, inline=False)
             if bot.seerr is not None:
-                seerr_user = await bot.seerr.find_user(email=ak_user.email)
+                seerr_user = await bot.seerr.find_user(
+                    email=ak_user.email,
+                    plex_username=share.username if bot.plex is not None and share else None,
+                )
                 seerr_txt = (
-                    f"ID `{seerr_user.id}`, Discord ID `{seerr_user.discord_id or 'unset'}`"
+                    f"ID: `{seerr_user.id}` · Plex: `{seerr_user.plex_username or 'unset'}`\n"
+                    f"Requests: `{seerr_user.request_count}` · Last Activity: {_format_discord_ts(seerr_user.updated_at)}\n"
+                    f"Discord ID: `{seerr_user.discord_id or 'unset'}`"
                     if seerr_user
                     else "Not imported"
                 )

@@ -18,6 +18,8 @@ class SeerrUser:
     email: str
     plex_username: str | None = None
     discord_id: str | None = None
+    request_count: int = 0
+    updated_at: str | None = None
 
 
 class SeerrClient:
@@ -99,4 +101,6 @@ class SeerrClient:
             email=str(item.get("email", "")),
             plex_username=item.get("plexUsername"),
             discord_id=settings.get("discordId"),
+            request_count=int(item.get("requestCount") or 0),
+            updated_at=item.get("updatedAt"),
         )
