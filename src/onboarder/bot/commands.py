@@ -31,7 +31,7 @@ def _format_discord_ts(iso_ts: str | None) -> str:
     if not iso_ts:
         return "Never"
     try:
-        unix = int(datetime.fromisoformat(iso_ts.replace("Z", "+00:00")).timestamp())
+        unix = int(datetime.fromisoformat(iso_ts).timestamp())
         return f"<t:{unix}:R> (<t:{unix}:d>)"
     except ValueError:
         return iso_ts
