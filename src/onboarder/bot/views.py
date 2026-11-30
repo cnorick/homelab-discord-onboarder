@@ -22,6 +22,7 @@ def build_welcome_embed(
     config: AppConfig,
     service: ServiceConfig,
     invite_url: str | None = None,
+    recovery_url: str | None = None,
 ) -> discord.Embed:
     """Build the user-facing DM embed with links, invite URL, and setup instructions."""
     branding = config.branding
@@ -54,10 +55,17 @@ def build_welcome_embed(
             )
         else:
             signin_note = (
-                f"Your **{branding.portal_name}** account is ready! "
-                f"Open [{branding.portal_name}]({branding.portal_url}) and click "
-                "**Continue with Google** (if using a Google/Gmail address) to sign right in."
+                f"Your **{branding.portal_name}** account is ready!\n"
+                f"• **Google / Gmail users:** Open [{branding.portal_name}]({branding.portal_url}) "
+                "and click **Continue with Google**.\n"
             )
+            if recovery_url:
+                signin_note += (
+                    f"• **Non-Google email (or prefer a password):** "
+                    f"[Set Your Password]({recovery_url}) first, then sign in on {branding.portal_name}."
+                )
+            else:
+                signin_note += f"• Or sign in on [{branding.portal_name}]({branding.portal_url}) with your account."
         embed.add_field(name="How to Sign In", value=signin_note, inline=False)
 
     if service.links:
@@ -134,7 +142,15 @@ def build_step_embed_and_view(
         return embed, CheckPlexAcceptView(bot)
 
     if result.step in (OnboardingStep.AWAITING_AUTHENTIK_CLAIM, OnboardingStep.COMPLETED):
-        return build_welcome_embed(config, svc, invite_url=result.invite_url), None
+        return (
+            build_welcome_embed(
+                config,
+                svc,
+                invite_url=result.invite_url,
+                recovery_url=result.recovery_url,
+            ),
+            None,
+        )
 
     embed = discord.Embed(
         title=branding.portal_name,

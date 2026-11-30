@@ -194,6 +194,20 @@ class AuthentikClient:
         resp.raise_for_status()
         return self._parse_user(resp.json())
 
+    async def create_recovery_link(self, user_id: int) -> str | None:
+        """Create a single-use password-setup link for a user (fallback when no Plex/Google)."""
+        resp = await self._client.post(f"/api/v3/core/users/{user_id}/recovery/", json={})
+        if resp.status_code >= 400:
+            return None
+        link = str(resp.json().get("link", ""))
+        if not link:
+            return None
+        if link.startswith(self.config.base_url):
+            return self.config.public_url + link[len(self.config.base_url) :]
+        if link.startswith("/"):
+            return f"{self.config.public_url}{link}"
+        return link
+
     async def add_user_to_groups(self, user_id: int, group_ids: list[str]) -> None:
         """Add an Authentik user to one or more allowlisted non-admin groups."""
         self._assert_groups_allowed(group_ids)

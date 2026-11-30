@@ -24,6 +24,7 @@ class FlowResult:
     authentik_user: AuthentikUser | None = None
     plex_share: PlexShareStatus | None = None
     invite_url: str | None = None
+    recovery_url: str | None = None
     seerr_synced: bool = False
     message: str = ""
 
@@ -246,6 +247,7 @@ class OnboardingOrchestrator:
         display_name: str | None = None,
     ) -> FlowResult:
         """Create Authentik user if needed and add them to allowlisted group(s)."""
+        newly_created = False
         if ak_user is None:
             if not session.email:
                 raise ValueError("Cannot create Authentik user without an email address.")
@@ -256,8 +258,13 @@ class OnboardingOrchestrator:
                 email=session.email,
                 discord_user_id=session.discord_user_id,
             )
+            newly_created = True
 
         await self.authentik.add_user_to_groups(ak_user.pk, service.authentik_group_ids)
+        recovery_url: str | None = None
+        if newly_created and not service.requires_plex:
+            recovery_url = await self.authentik.create_recovery_link(ak_user.pk)
+
         session.authentik_user_id = ak_user.pk
         session.step = OnboardingStep.COMPLETED
         await self.store.upsert(session)
@@ -266,6 +273,7 @@ class OnboardingOrchestrator:
             session=session,
             service=service,
             authentik_user=ak_user,
+            recovery_url=recovery_url,
             message="Provisioned Authentik user and assigned group(s).",
         )
 

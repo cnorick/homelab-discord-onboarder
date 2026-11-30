@@ -31,6 +31,7 @@ def _make_orchestrator(
         groups=[],
         attributes={},
     )
+    ak.create_recovery_link.return_value = "https://auth.example.com/if/flow/default-password-change/?itoken=rec1"
 
     plex = AsyncMock()
     plex.find_share.return_value = plex_share
@@ -62,6 +63,7 @@ async def test_new_natable_user_is_precreated_without_plex(
     )
     assert res2.step == OnboardingStep.COMPLETED
     assert res2.invite_url is None
+    assert res2.recovery_url == "https://auth.example.com/if/flow/default-password-change/?itoken=rec1"
     plex.invite_user.assert_not_called()
     ak.create_user.assert_awaited_once_with(
         username="reader_discord",
