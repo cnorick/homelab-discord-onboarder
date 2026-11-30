@@ -54,12 +54,16 @@ class PlexClient:
         if self._owns_client:
             await self._client.aclose()
 
-    async def _get_owner_identity(self) -> tuple[str, str]:
-        """Return (email, username) of the Plex server owner."""
+    async def _get_owner_identity(self) -> tuple[str, str, str]:
+        """Return (id, email, username) of the Plex server owner."""
         resp = await self._client.get("/api/v2/user")
         resp.raise_for_status()
         data = resp.json()
-        return str(data.get("email", "")), str(data.get("username", ""))
+        return (
+            str(data.get("id", "")),
+            str(data.get("email", "")),
+            str(data.get("username", "")),
+        )
 
     async def resolve_global_library_ids(self) -> list[int]:
         """Map local library keys (e.g. 1, 2) or global IDs to global plex.tv Section IDs."""
@@ -129,28 +133,30 @@ class PlexClient:
             ):
                 return share
 
-        owner_email, owner_user = await self._get_owner_identity()
-        if target and (target == owner_email.lower() or target == owner_user.lower()):
+        owner_id, owner_email, owner_user = await self._get_owner_identity()
+        if target and target in {owner_id.lower(), owner_email.lower(), owner_user.lower()}:
             return PlexShareStatus(
                 share_id=0,
                 email=owner_email,
                 username=owner_user,
                 accepted=True,
                 library_section_ids=list(self.config.allowed_library_ids),
+                plex_user_id=owner_id or None,
             )
         return None
 
     async def invite_user(self, email_or_username: str) -> PlexShareStatus:
         """Invite a plex.tv user to only the configured allowed_library_ids."""
         target = email_or_username.strip()
-        owner_email, owner_user = await self._get_owner_identity()
-        if target.lower() in {owner_email.lower(), owner_user.lower()}:
+        owner_id, owner_email, owner_user = await self._get_owner_identity()
+        if target.lower() in {owner_id.lower(), owner_email.lower(), owner_user.lower()}:
             return PlexShareStatus(
                 share_id=0,
                 email=owner_email,
                 username=owner_user,
                 accepted=True,
                 library_section_ids=list(self.config.allowed_library_ids),
+                plex_user_id=owner_id or None,
             )
 
         global_section_ids = await self.resolve_global_library_ids()

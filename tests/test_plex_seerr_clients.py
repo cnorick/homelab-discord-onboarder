@@ -113,6 +113,33 @@ async def test_plex_get_last_watched() -> None:
 
 
 @respx.mock
+async def test_plex_find_share_matches_owner_by_id() -> None:
+    cfg = PlexConfig(
+        server_name="TestPlex",
+        machine_identifier="machine-123",
+        allowed_library_ids=[1, 2],
+        watch_url="https://plex.example.com",
+    )
+    respx.get("https://plex.tv/api/servers/machine-123/shared_servers").mock(
+        return_value=httpx.Response(200, text="<MediaContainer size='0'/>")
+    )
+    respx.get("https://plex.tv/api/v2/user").mock(
+        return_value=httpx.Response(
+            200, json={"id": 56844050, "email": "owner@example.com", "username": "tater99"}
+        )
+    )
+    client = PlexClient(cfg, "plex-tok")
+    try:
+        share = await client.find_share("56844050")
+        assert share is not None
+        assert share.share_id == 0
+        assert share.username == "tater99"
+        assert share.accepted is True
+    finally:
+        await client.close()
+
+
+@respx.mock
 async def test_seerr_import_and_discord_binding() -> None:
     cfg = SeerrConfig(base_url="http://seerr:5055", public_url="https://requests.example.com")
     import_route = respx.post("http://seerr:5055/api/v1/user/import-from-plex").mock(

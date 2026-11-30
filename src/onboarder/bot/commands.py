@@ -250,7 +250,8 @@ def register_commands(bot: OnboarderBot) -> None:
                 if share:
                     last_watch_line = ""
                     if bot.plex.config.server_url:
-                        last_watched = await bot.plex.get_last_watched(share.plex_user_id)
+                        history_account_id = "1" if share.share_id == 0 else share.plex_user_id
+                        last_watched = await bot.plex.get_last_watched(history_account_id)
                         if last_watched:
                             ts, title = last_watched
                             last_watch_line = f"\nLast Watched: <t:{ts}:R> (<t:{ts}:d>) — *{title}*"
