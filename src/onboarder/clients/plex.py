@@ -36,6 +36,7 @@ class PlexClient:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.config = config
+        self._plex_token = plex_token
         self._owns_client = http_client is None
         self._client = http_client or httpx.AsyncClient(
             base_url=self.BASE_URL,
@@ -173,6 +174,34 @@ class PlexClient:
             return
         resp = await self._client.delete(f"/api/v2/shared_servers/{share_id}")
         resp.raise_for_status()
+
+    async def get_last_watched(self, plex_user_id: str | None) -> tuple[int, str] | None:
+        """Return (viewed_at_unix, title) for a user's most recent Plex watch, if available."""
+        if not self.config.server_url:
+            return None
+        account_id = plex_user_id or "1"
+        resp = await self._client.get(
+            f"{self.config.server_url}/status/sessions/history/all",
+            params={
+                "accountID": account_id,
+                "sort": "viewedAt:desc",
+                "X-Plex-Container-Start": 0,
+                "X-Plex-Container-Size": 1,
+            },
+            headers={
+                "X-Plex-Token": self._plex_token,
+                "Accept": "application/json",
+            },
+        )
+        resp.raise_for_status()
+        items = resp.json().get("MediaContainer", {}).get("Metadata", [])
+        if not items:
+            return None
+        first = items[0]
+        viewed_at = first.get("viewedAt")
+        if viewed_at is None:
+            return None
+        return int(viewed_at), str(first.get("title", "Unknown"))
 
     @staticmethod
     def _parse_share(item: dict[str, Any]) -> PlexShareStatus:

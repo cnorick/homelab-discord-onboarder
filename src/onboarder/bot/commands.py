@@ -247,12 +247,22 @@ def register_commands(bot: OnboarderBot) -> None:
             if bot.plex is not None:
                 plex_lookup = str(plex_uid_attr or ak_user.email)
                 share = await bot.plex.find_share(plex_lookup)
-                plex_txt = (
-                    f"User: `{share.username or share.email}` (ID `{share.plex_user_id or 'owner'}`)\n"
-                    f"Accepted: `{share.accepted}` · Libraries: `{share.library_section_ids}`"
-                    if share
-                    else "Not shared"
-                )
+                if share:
+                    last_watch_line = ""
+                    if bot.plex.config.server_url:
+                        last_watched = await bot.plex.get_last_watched(share.plex_user_id)
+                        if last_watched:
+                            ts, title = last_watched
+                            last_watch_line = f"\nLast Watched: <t:{ts}:R> (<t:{ts}:d>) — *{title}*"
+                        else:
+                            last_watch_line = "\nLast Watched: Never"
+                    plex_txt = (
+                        f"User: `{share.username or share.email}` (ID `{share.plex_user_id or 'owner'}`)\n"
+                        f"Accepted: `{share.accepted}` · Libraries: `{share.library_section_ids}`"
+                        f"{last_watch_line}"
+                    )
+                else:
+                    plex_txt = "Not shared"
                 embed.add_field(name="Plex", value=plex_txt, inline=False)
             if bot.seerr is not None:
                 seerr_user = await bot.seerr.find_user(

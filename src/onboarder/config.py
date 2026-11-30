@@ -87,7 +87,13 @@ class PlexConfig(BaseModel):
     allowed_library_ids: list[int] = Field(min_length=1)
     signup_url: str = "https://www.plex.tv/sign-up/"
     watch_url: str
+    server_url: str | None = None
     authentik_source_name: str = "Plex"
+
+    @field_validator("server_url")
+    @classmethod
+    def strip_server_url_slash(cls, v: str | None) -> str | None:
+        return v.rstrip("/") if v else None
 
 
 class SeerrConfig(BaseModel):

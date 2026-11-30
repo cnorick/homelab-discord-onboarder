@@ -90,6 +90,29 @@ async def test_plex_list_shared_servers_parses_xml() -> None:
 
 
 @respx.mock
+async def test_plex_get_last_watched() -> None:
+    cfg = PlexConfig(
+        server_name="TestPlex",
+        machine_identifier="machine-123",
+        allowed_library_ids=[1, 2],
+        watch_url="https://plex.example.com",
+        server_url="https://plex.example.com",
+    )
+    respx.get("https://plex.example.com/status/sessions/history/all").mock(
+        return_value=httpx.Response(
+            200,
+            json={"MediaContainer": {"Metadata": [{"viewedAt": 1795733658, "title": "Frosty"}]}},
+        )
+    )
+    client = PlexClient(cfg, "plex-tok")
+    try:
+        res = await client.get_last_watched("60913853")
+        assert res == (1795733658, "Frosty")
+    finally:
+        await client.close()
+
+
+@respx.mock
 async def test_seerr_import_and_discord_binding() -> None:
     cfg = SeerrConfig(base_url="http://seerr:5055", public_url="https://requests.example.com")
     import_route = respx.post("http://seerr:5055/api/v1/user/import-from-plex").mock(

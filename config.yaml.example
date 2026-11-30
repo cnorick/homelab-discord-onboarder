@@ -49,6 +49,8 @@ plex:
     - 2
   signup_url: "https://www.plex.tv/sign-up/"
   watch_url: "https://plex.example.com"
+  # Optional: Plex server URL for /user-status last-watched lookup
+  server_url: "https://plex.example.com"
   # Optional: auto-link instruction when user signs into Authentik via Plex
   authentik_source_name: "Plex"
 
