@@ -68,6 +68,7 @@ class AuthentikConfig(BaseModel):
     invitation_flow_slug: str = "discord-onboarding-enrollment"
     invite_ttl_hours: int = 72
     discord_id_attribute: str = "discord_id"
+    plex_user_id_attribute: str = "plex_user_id"
     forbidden_group_patterns: list[str] = Field(
         default_factory=lambda: ["*admin*", "*superuser*", "*root*"]
     )

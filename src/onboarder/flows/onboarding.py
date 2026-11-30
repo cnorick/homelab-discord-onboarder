@@ -234,6 +234,12 @@ class OnboardingOrchestrator:
         result = await self._finalize_authentik(
             session, service, ak_user, username=username, display_name=display_name
         )
+        if share.plex_user_id and result.authentik_user is not None:
+            result.authentik_user.attributes = await self.authentik.set_plex_user_id(
+                result.authentik_user.pk,
+                share.plex_user_id,
+                result.authentik_user.attributes,
+            )
         result.plex_share = share
         result.seerr_synced = seerr_synced
         return result
@@ -335,7 +341,11 @@ class OnboardingOrchestrator:
 
         plex_revoked = False
         if revoke_plex and self.plex is not None:
-            share = await self.plex.find_share(ak_user.email)
+            plex_lookup = str(
+                ak_user.attributes.get(self.config.authentik.plex_user_id_attribute)
+                or ak_user.email
+            )
+            share = await self.plex.find_share(plex_lookup)
             if share is not None:
                 await self.plex.revoke_share(share.share_id)
                 plex_revoked = True

@@ -107,6 +107,7 @@ async def test_new_nateflix_user_flows_through_plex_seerr_and_precreates_authent
     seerr.set_discord_notification_id.assert_awaited_once_with(9, 800)
     ak.create_user.assert_awaited_once()
     ak.add_user_to_groups.assert_awaited_once_with(77, ["grp-nateflix"])
+    ak.set_plex_user_id.assert_awaited_once_with(77, "60913853", {})
 
 
 async def test_existing_linked_user_adding_extra_service_skips_prompts(

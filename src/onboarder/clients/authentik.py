@@ -149,20 +149,47 @@ class AuthentikClient:
             page += 1
         return users
 
-    async def set_discord_id(
+    async def set_user_attributes(
         self,
         user_id: int,
-        discord_user_id: int,
+        updates: dict[str, Any],
         existing_attributes: dict[str, Any] | None = None,
-    ) -> None:
-        """Persist the user's Discord ID in Authentik user attributes."""
+    ) -> dict[str, Any]:
+        """Merge and persist attributes on an Authentik user."""
         merged = dict(existing_attributes or {})
-        merged[self.config.discord_id_attribute] = str(discord_user_id)
+        merged.update(updates)
         resp = await self._client.patch(
             f"/api/v3/core/users/{user_id}/",
             json={"attributes": merged},
         )
         resp.raise_for_status()
+        return merged
+
+    async def set_discord_id(
+        self,
+        user_id: int,
+        discord_user_id: int,
+        existing_attributes: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Persist the user's Discord ID in Authentik user attributes."""
+        return await self.set_user_attributes(
+            user_id,
+            {self.config.discord_id_attribute: str(discord_user_id)},
+            existing_attributes,
+        )
+
+    async def set_plex_user_id(
+        self,
+        user_id: int,
+        plex_user_id: str,
+        existing_attributes: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Persist the user's Plex user ID in Authentik user attributes."""
+        return await self.set_user_attributes(
+            user_id,
+            {self.config.plex_user_id_attribute: str(plex_user_id)},
+            existing_attributes,
+        )
 
     async def create_user(
         self,

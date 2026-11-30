@@ -217,7 +217,11 @@ def register_commands(bot: OnboarderBot) -> None:
                 inline=False,
             )
             if bot.plex is not None:
-                share = await bot.plex.find_share(ak_user.email)
+                plex_lookup = str(
+                    ak_user.attributes.get(bot.config.authentik.plex_user_id_attribute)
+                    or ak_user.email
+                )
+                share = await bot.plex.find_share(plex_lookup)
                 plex_txt = (
                     f"Shared (`accepted={share.accepted}`, libraries=`{share.library_section_ids}`)"
                     if share

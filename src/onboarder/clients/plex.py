@@ -118,10 +118,14 @@ class PlexClient:
         return shares
 
     async def find_share(self, identifier: str) -> PlexShareStatus | None:
-        """Find a Plex share by email or username (case-insensitive), including the owner."""
+        """Find a Plex share by plex_user_id, email, or username (case-insensitive)."""
         target = identifier.strip().lower()
         for share in await self.list_shared_servers():
-            if share.email.lower() == target or share.username.lower() == target:
+            if (
+                (share.plex_user_id and share.plex_user_id.lower() == target)
+                or share.email.lower() == target
+                or share.username.lower() == target
+            ):
                 return share
 
         owner_email, owner_user = await self._get_owner_identity()
